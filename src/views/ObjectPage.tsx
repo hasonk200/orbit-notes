@@ -1,6 +1,6 @@
 import { useT } from '../store/uiStore';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, Columns2, ImagePlus, Link2, Pin, PinOff, RotateCcw, Shapes, Trash, X } from 'lucide-react';
+import { ArrowLeftRight, Columns2, ImagePlus, Link2, Pin, PinOff, RotateCcw, Shapes, SquareDashedMousePointer, Trash, X } from 'lucide-react';
 import { relativeTime } from '../lib/dates';
 import { isComposing } from '../lib/keyboard';
 import { togglePinned, useData, useObject } from '../store/dataStore';
@@ -20,6 +20,7 @@ import { ConvertTypeMenu } from '../components/ConvertTypeMenu';
 import { MobileHeader } from '../mobile/MobileHeader';
 import type { MenuAction } from '../mobile/BottomSheet';
 import { copyObjectLink } from '../mobile/copyLink';
+import { requestBlockSelect } from '../editor/blockSelectBus';
 
 function TitleInput({ id, value, autoFocus, disabled }: { id: string; value: string; autoFocus?: boolean; disabled?: boolean }) {
   const tr = useT();
@@ -162,6 +163,7 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
       : [{ key: 'cover', icon: <ImagePlus size={20} />, label: tr('Add cover image'), onClick: addCover }]),
     { key: 'type', icon: <Shapes size={20} />, label: tr('Change type'), onClick: () => setConvertOpen(true) },
     { key: 'space', icon: <ArrowLeftRight size={20} />, label: moveLabel, onClick: move },
+    ...(obj.deletedAt ? [] : [{ key: 'select', group: 1, icon: <SquareDashedMousePointer size={20} />, label: tr('Select blocks'), onClick: () => requestBlockSelect(obj.id) }]),
     { key: 'link', group: 1, icon: <Link2 size={20} />, label: tr('Copy link'), onClick: () => void copyObjectLink(obj.id) },
     ...(obj.deletedAt
       ? [{ key: 'restore', group: 2, icon: <RotateCcw size={20} />, label: tr('Restore'), onClick: () => void restoreObject(obj.id) }]

@@ -7,6 +7,7 @@ import { useT, useUI } from '../store/uiStore';
 import { CreateSheet } from './CreateSheet';
 import { useActiveEditor } from './activeEditor';
 import { refreshFromHome } from './refresh';
+import { useBlockSelecting } from '../editor/blockSelectBus';
 
 /** The floating tab bar at the bottom of the phone layout. */
 export function MobileNav() {
@@ -15,7 +16,9 @@ export function MobileNav() {
   const open = useOpen();
   const setPalette = useUI((s) => s.setPalette);
   const [creating, setCreating] = useState(false);
-  const typing = useActiveEditor((s) => !!s.editor);
+  const editing = useActiveEditor((s) => !!s.editor);
+  const selecting = useBlockSelecting((s) => s.on);
+  const typing = editing || selecting;
   const p = new URL(path, 'http://orbit.local').pathname;
   const isHome = p === '/home';
   const isCalendar = p === '/' || p.startsWith('/calendar') || p.startsWith('/daily');
