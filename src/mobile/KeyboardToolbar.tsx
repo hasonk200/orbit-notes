@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { AtSign, ChevronDown, Hash, IndentDecrease, IndentIncrease, Keyboard, Layers, Link2, List, ListChecks, ListOrdered, Pilcrow, Plus } from 'lucide-react';
+import { AtSign, ChevronDown, Hash, IndentDecrease, IndentIncrease, Keyboard, Layers, Link2, List, ListChecks, ListOrdered, Pilcrow, Plus, SquareDashedMousePointer } from 'lucide-react';
 import type { Editor } from '@tiptap/react';
 import { useT } from '../store/uiStore';
 import { useActiveEditor } from './activeEditor';
 import { findEnclosingBlockGroup } from '../editor/extensions/BlockGroup';
+import { setSelectMode } from '../editor/extensions/BlockSelection';
 
 /** Distance between the bottom of the layout viewport and the top of the on-screen keyboard. */
 function useKeyboardInset() {
@@ -137,6 +138,11 @@ export function KeyboardToolbar() {
         {btn(tr('Date'), <AtSign size={18} />, () => typeTrigger(editor, '@'))}
         {btn(tr('Link'), <Link2 size={18} />, () => typeTrigger(editor, '[['))}
         {btn(canUnwrap ? tr('Ungroup block') : tr('Group into block'), <Layers size={18} />, toggleGroup, canUnwrap ? 'is-active' : undefined)}
+        {btn(tr('Select blocks'), <SquareDashedMousePointer size={18} />, () => {
+          setListMenu(false);
+          setSelectMode(editor, true, true);
+          useActiveEditor.setState({ editor: null });
+        })}
         {btn(
           tr('List'),
           <>

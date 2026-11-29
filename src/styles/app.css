@@ -7586,19 +7586,180 @@ img.connect-logo {
   padding: 0 6px;
   white-space: nowrap;
 }
+/* ---------- Block selection (marquee, highlight, bar, menu) ---------- */
+/* The rubber band while dragging from the page margin. */
 .marquee-box {
-  position: fixed;
+  position: absolute;
   z-index: 30;
   pointer-events: none;
   border-radius: 6px;
-  border: 1.5px solid var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
-.prose .pm-block-selected {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  outline: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  outline-offset: 1px;
+body.is-marquee-selecting,
+body.is-marquee-selecting * {
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+/* One soft band per run of selected blocks (SiYuan / Notion style), above the text so it also tints code and tables. */
+.block-sel-rect {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
   border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  animation: block-sel-in var(--dur-fast) var(--ease-out);
+}
+:root[data-theme='dark'] .block-sel-rect {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+:root[data-theme='dark'] .marquee-box {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+@keyframes block-sel-in {
+  from {
+    opacity: 0;
+  }
+}
+/* ProseMirror hides the caret for a block selection; keep the gutter quiet too. */
+.prose.has-block-selection {
+  caret-color: transparent;
+}
+.prose.is-block-select-mode {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  caret-color: transparent;
+}
+
+/* Floating bar over the selected blocks (desktop). */
+.block-sel-bar {
+  position: absolute;
+  z-index: 24;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  padding: 0 4px 0 6px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+  animation: block-bar-in var(--dur-fast) var(--ease-out);
+}
+@keyframes block-bar-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.bsb-count {
+  padding: 0 6px 0 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.bsb-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: var(--line);
+}
+.bsb-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--text-2);
+}
+.bsb-btn:hover,
+.bsb-btn.is-open {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.bsb-btn.is-done {
+  color: var(--ok);
+}
+.bsb-btn.danger:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* Block menu: labels on the left, shortcuts on the right (like SiYuan). */
+.block-sel-menu {
+  min-width: 232px;
+}
+.block-sel-menu > div {
+  display: flex;
+  flex-direction: column;
+}
+.block-menu button svg {
+  flex: none;
+  color: var(--text-2);
+}
+.block-menu button.danger svg {
+  color: currentColor;
+}
+.block-menu-label {
+  flex: 1;
+  text-align: left;
+}
+.block-menu kbd {
+  margin-left: 16px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+.block-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
+}
+
+/* Phone: the floating pill while "select blocks" is on. */
+.mbs-bar {
+  bottom: calc(12px + env(safe-area-inset-bottom));
+}
+.mbs-pill {
+  gap: 0;
+}
+.mbs-count {
+  flex: 1;
+  min-width: 0;
+  padding: 0 8px 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.kb-btn:disabled {
+  opacity: 0.38;
+}
+.kb-btn.danger {
+  color: var(--danger);
+}
+.kb-btn.is-done {
+  color: var(--ok);
+}
+.mbs-done {
+  background: var(--accent);
+  color: #fff;
+}
+.mbs-done:active {
+  background: var(--accent);
+  color: #fff;
+  opacity: 0.85;
 }
 
 /* ---------- Routines page (/routines) & Day routines ---------- */
@@ -7966,6 +8127,10 @@ img.connect-logo {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .block-sel-rect,
+  .block-sel-bar {
+    animation: none;
+  }
   .block-group-node,
   .bg-progress-fill,
   .selection-block-bar,

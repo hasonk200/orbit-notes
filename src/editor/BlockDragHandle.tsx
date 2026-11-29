@@ -1,9 +1,9 @@
 import { useT } from '../store/uiStore';
 import type { Editor } from '@tiptap/react';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Copy, GripVertical, Layers, Plus, Trash, Ungroup } from 'lucide-react';
+import { GripVertical, Plus } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Popover } from '../components/Popover';
-import { unwrapBlockGroupAt } from './extensions/BlockGroup';
+import { BlockSelection, blocksBetween, isBlockSelection } from './extensions/BlockSelection';
+import { BlockMenu } from './BlockSelectionUI';
 
 interface HoveredBlock {
   index: number;
@@ -26,25 +26,49 @@ function topLevelBlocks(editor: Editor) {
   return blocks;
 }
 
-function moveTopLevelBlock(editor: Editor, fromIdx: number, toInsertIdx: number) {
+/** Move `count` top-level blocks starting at `fromIdx` so they land before `toInsertIdx`; keeps them selected if they were. */
+function moveTopLevelBlocks(editor: Editor, fromIdx: number, count: number, toInsertIdx: number) {
   const blocks = topLevelBlocks(editor);
-  if (fromIdx < 0 || fromIdx >= blocks.length) return;
-  if (toInsertIdx === fromIdx || toInsertIdx === fromIdx + 1) return;
-
-  const src = blocks[fromIdx];
-  const node = editor.state.doc.child(fromIdx);
+  if (fromIdx < 0 || fromIdx + count > blocks.length) return;
+  if (toInsertIdx >= fromIdx && toInsertIdx <= fromIdx + count) return;
+  const { doc } = editor.state;
+  const nodes = Array.from({ length: count }, (_, i) => doc.child(fromIdx + i));
+  const start = blocks[fromIdx].pos;
+  const end = blocks[fromIdx + count - 1].pos + blocks[fromIdx + count - 1].size;
   const tr = editor.state.tr;
-
+  let newStart: number;
   if (toInsertIdx > fromIdx) {
-    const targetPos = toInsertIdx >= blocks.length ? editor.state.doc.content.size : blocks[toInsertIdx].pos;
-    tr.insert(targetPos, node);
-    tr.delete(src.pos, src.pos + src.size);
+    const targetPos = toInsertIdx >= blocks.length ? doc.content.size : blocks[toInsertIdx].pos;
+    tr.insert(targetPos, nodes);
+    tr.delete(start, end);
+    newStart = targetPos - (end - start);
   } else {
     const targetPos = blocks[toInsertIdx].pos;
-    tr.delete(src.pos, src.pos + src.size);
-    tr.insert(targetPos, node);
+    tr.delete(start, end);
+    tr.insert(targetPos, nodes);
+    newStart = targetPos;
+  }
+  if (isBlockSelection(editor.state.selection)) {
+    const starts: number[] = [];
+    let p = newStart;
+    for (const n of nodes) {
+      starts.push(p);
+      p += n.nodeSize;
+    }
+    const sel = BlockSelection.create(tr.doc, starts);
+    if (sel) tr.setSelection(sel);
   }
   editor.view.dispatch(tr.scrollIntoView());
+}
+
+/** The selected blocks as a run of neighbouring top-level blocks, if that is what they are. */
+function selectedTopRun(editor: Editor): { first: number; count: number } | null {
+  const sel = editor.state.selection;
+  if (!isBlockSelection(sel)) return null;
+  const blocks = topLevelBlocks(editor);
+  const idxs = sel.blocks.map((p) => blocks.findIndex((b) => b.pos === p));
+  if (idxs.some((i) => i < 0) || idxs.some((i, k) => k > 0 && i !== idxs[k - 1] + 1)) return null;
+  return { first: idxs[0], count: idxs.length };
 }
 
 export function BlockDragHandle({
@@ -61,6 +85,7 @@ export function BlockDragHandle({
   const [dropInd, setDropInd] = useState<DropIndicator | null>(null);
   const gripRef = useRef<HTMLButtonElement>(null);
   const draggingRef = useRef<number | null>(null);
+  const dragCountRef = useRef(1);
   const hideTimer = useRef<number>(0);
 
   const getPmChildren = useCallback((): HTMLElement[] => {
@@ -139,7 +164,7 @@ export function BlockDragHandle({
       draggingRef.current = null;
       setDraggingIdx(null);
       setDropInd(null);
-      moveTopLevelBlock(editor, from, insertIdx);
+      moveTopLevelBlocks(editor, from, dragCountRef.current, insertIdx);
     };
 
     wrap.addEventListener('mousemove', onMouseMove);
@@ -172,62 +197,25 @@ export function BlockDragHandle({
       .run();
   };
 
-  const duplicateBlock = () => {
-    if (!hovered) return;
-    const blocks = topLevelBlocks(editor);
-    const blk = blocks[hovered.index];
-    if (!blk) return;
-    const node = editor.state.doc.child(hovered.index);
-    const tr = editor.state.tr.insert(blk.pos + blk.size, node.copy(node.content));
-    editor.view.dispatch(tr);
-    setMenuOpen(false);
-  };
-
-  const deleteBlock = () => {
-    if (!hovered) return;
-    const blocks = topLevelBlocks(editor);
-    const blk = blocks[hovered.index];
-    if (!blk) return;
-    if (blocks.length === 1) {
-      editor.chain().focus().clearContent().run();
-    } else {
-      editor.view.dispatch(editor.state.tr.delete(blk.pos, blk.pos + blk.size));
-    }
-    setMenuOpen(false);
-    setHovered(null);
-  };
-
-  const total = editor.state.doc.childCount;
-  const hoveredNode = hovered && hovered.index < total ? editor.state.doc.child(hovered.index) : null;
-  const isHoveredGroup = hoveredNode?.type.name === 'blockGroup';
-
-  const wrapHoveredBlock = () => {
+  /** Click on the grip: select the block (Shift extends, Ctrl/Cmd adds) and open the block menu. */
+  const onGripClick = (e: React.MouseEvent) => {
     if (!hovered) return;
     const blk = topLevelBlocks(editor)[hovered.index];
     if (!blk) return;
-    editor.chain().focus().setNodeSelection(blk.pos).wrapInBlockGroup().run();
-    setMenuOpen(false);
-  };
-
-  const toggleGroupCollapse = () => {
-    if (!hovered || !hoveredNode || !isHoveredGroup) return;
-    const blk = topLevelBlocks(editor)[hovered.index];
-    if (!blk) return;
-    editor.view.dispatch(
-      editor.state.tr.setNodeMarkup(blk.pos, undefined, {
-        ...hoveredNode.attrs,
-        collapsed: !hoveredNode.attrs.collapsed,
-      }),
-    );
-    setMenuOpen(false);
-  };
-
-  const ungroupHoveredBlock = () => {
-    if (!hovered || !isHoveredGroup) return;
-    const blk = topLevelBlocks(editor)[hovered.index];
-    if (!blk) return;
-    unwrapBlockGroupAt(editor, blk.pos);
-    setMenuOpen(false);
+    const { state, view } = editor;
+    const sel = state.selection;
+    const current = isBlockSelection(sel) ? sel.blocks : [];
+    let next: BlockSelection | null;
+    if (e.shiftKey && isBlockSelection(sel)) next = BlockSelection.create(state.doc, blocksBetween(view, sel.anchorBlock, blk.pos), sel.anchorBlock, blk.pos);
+    else if ((e.metaKey || e.ctrlKey) && isBlockSelection(sel)) {
+      const has = current.includes(blk.pos);
+      next = BlockSelection.create(state.doc, has ? current.filter((p) => p !== blk.pos) : [...current, blk.pos], sel.anchorBlock, blk.pos);
+    } else if (current.includes(blk.pos)) next = sel as BlockSelection;
+    else next = BlockSelection.create(state.doc, [blk.pos]);
+    if (!next) return;
+    if (next !== sel) view.dispatch(state.tr.setSelection(next));
+    view.focus();
+    setMenuOpen(!e.shiftKey && !(e.metaKey || e.ctrlKey) ? !menuOpen || next !== sel : false);
   };
 
   return (
@@ -248,7 +236,10 @@ export function BlockDragHandle({
             draggable
             title={tr('Drag to reorder · Click for block actions')}
             onDragStart={(e) => {
-              draggingRef.current = hovered.index;
+              const run = selectedTopRun(editor);
+              const inRun = run && hovered.index >= run.first && hovered.index < run.first + run.count;
+              draggingRef.current = inRun ? run.first : hovered.index;
+              dragCountRef.current = inRun ? run.count : 1;
               setDraggingIdx(hovered.index);
               setMenuOpen(false);
               e.dataTransfer.effectAllowed = 'move';
@@ -259,57 +250,15 @@ export function BlockDragHandle({
               setDraggingIdx(null);
               setDropInd(null);
             }}
-            onClick={() => setMenuOpen((v) => !v)}
+            onClick={onGripClick}
           >
             <GripVertical size={14} />
           </button>
         </div>
       )}
       {dropInd && <div className="block-drop-line" style={{ top: dropInd.top }} />}
-      {menuOpen && hovered && (
-        <Popover anchor={gripRef.current} onClose={() => setMenuOpen(false)} className="block-menu">
-          <button
-            type="button"
-            disabled={hovered.index <= 0}
-            onClick={() => {
-              moveTopLevelBlock(editor, hovered.index, hovered.index - 1);
-              setMenuOpen(false);
-            }}
-          >
-            <ArrowUp size={14} /> {tr('Move up')}
-          </button>
-          <button
-            type="button"
-            disabled={hovered.index >= total - 1}
-            onClick={() => {
-              moveTopLevelBlock(editor, hovered.index, hovered.index + 2);
-              setMenuOpen(false);
-            }}
-          >
-            <ArrowDown size={14} /> {tr('Move down')}
-          </button>
-          <button type="button" onClick={duplicateBlock}>
-            <Copy size={14} /> {tr('Duplicate')}
-          </button>
-          {isHoveredGroup ? (
-            <>
-              <button type="button" onClick={toggleGroupCollapse}>
-                {hoveredNode?.attrs.collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                {hoveredNode?.attrs.collapsed ? tr('Expand') : tr('Collapse')}
-              </button>
-              <button type="button" onClick={ungroupHoveredBlock}>
-                <Ungroup size={14} /> {tr('Ungroup block')}
-              </button>
-            </>
-          ) : (
-            <button type="button" onClick={wrapHoveredBlock}>
-              <Layers size={14} /> {tr('Wrap in block')}
-            </button>
-          )}
-          <button type="button" className="danger" onClick={deleteBlock}>
-            <Trash size={14} /> {tr('Delete')}
-          </button>
-        </Popover>
+      {menuOpen && hovered && isBlockSelection(editor.state.selection) && (
+        <BlockMenu editor={editor} anchor={gripRef.current} onClose={() => setMenuOpen(false)} />
       )}
     </>
   );
