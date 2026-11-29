@@ -4,6 +4,7 @@ Read this before changing the UI. New sessions have no memory of earlier ones; t
 
 ## Talking to the user
 - Answer in **Traditional Chinese**, warm and plain. Code, commits and PR text in English.
+- When reporting progress, always include the overall completion percentage and an estimated time remaining (e.g. “進度 60%，大約還要 10 分鐘”).
 - Test changes in a real browser (Playwright, Chromium is preinstalled) on **desktop and phone (Pixel 7), light and dark**, and show screenshots. Say honestly what you could not test.
 - Rewriting notes for the user: "manual style" (see the Orbit note “gemini flash 風格 說明改寫skill”), and **never drop information**.
 
