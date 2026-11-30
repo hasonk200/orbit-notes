@@ -9,6 +9,9 @@ import {
   openExternalUrl,
   openLocalFile,
   parseDesktopAuthParams,
+  parseMobileAuthParams,
+  mobileAuthCallbackUrl,
+  parseMobileAuthCallback,
   suggestCopyPath,
 } from '../src/lib/native.ts';
 
@@ -41,4 +44,17 @@ test('fileNameFromPath, suggestCopyPath, and ensureMarkdownExt handle Windows/Un
   assert.equal(suggestCopyPath('C:\\Docs\\notes.markdown'), 'C:\\Docs\\notes-copy.markdown');
   assert.equal(ensureMarkdownExt('C:\\Docs\\draft'), 'C:\\Docs\\draft.md');
   assert.equal(ensureMarkdownExt('C:\\Docs\\draft.md'), 'C:\\Docs\\draft.md');
+});
+
+test('phone sign-in hand-off: state check and token round trip', async () => {
+  const state = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+  assert.deepEqual(parseMobileAuthParams(`?state=${state}`), { state });
+  assert.equal(parseMobileAuthParams('?state=nope'), null);
+  assert.equal(parseMobileAuthParams(''), null);
+  const url = mobileAuthCallbackUrl(state, 'ya29.token/with+chars');
+  assert.ok(url.startsWith('io.github.hasonk200.orbit://auth#'));
+  assert.equal(parseMobileAuthCallback(url, state), 'ya29.token/with+chars');
+  assert.equal(parseMobileAuthCallback(url, 'ffffffffffffffffffffffffffffffff'), null);
+  assert.equal(parseMobileAuthCallback('https://evil.example/auth#state=' + state + '&access_token=x', state), null);
+  assert.equal(parseMobileAuthCallback(`io.github.hasonk200.orbit://auth?state=${state}`, state), null);
 });

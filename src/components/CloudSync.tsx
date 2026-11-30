@@ -68,6 +68,10 @@ export function CloudSyncSettings() {
     } catch (e: any) {
       const code = e?.code as string | undefined;
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
+      if (code === 'auth/timeout') {
+        setMsg(tr('Sign-in timed out. Try again.'));
+        return;
+      }
       if (code === 'popup_failed_to_open') {
         setMsg(tr('The browser blocked the sign-in window. Allow pop-ups for this site and try again.'));
         return;

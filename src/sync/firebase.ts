@@ -1,7 +1,7 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithCredential, signInWithPopup, signInWithRedirect, signOut, type Auth } from 'firebase/auth';
 import { initializeFirestore, type Firestore } from 'firebase/firestore';
-import { desktopGoogleSignIn, isCapacitor, isTauri, WEB_APP_URL } from '../lib/native';
+import { desktopGoogleSignIn, isCapacitor, isTauri, mobileGoogleSignIn, WEB_APP_URL } from '../lib/native';
 
 import { firebaseConfig as config, firebaseConfigured, googleClientId, googleDirectAvailable } from './config';
 export { firebaseConfigured, googleDirectAvailable };
@@ -59,19 +59,23 @@ export async function requestGoogleAccessToken(): Promise<string> {
   });
 }
 
-/** Main sign-in: Google's account window, system browser loopback on desktop, or redirect on mobile. */
+/**
+ * Phone app: a redirect inside the app ends up in Chrome at the app's internal address, which can't load,
+ * so the Orbit website signs in in the system browser and opens the app again with the token.
+ */
+async function signInOnPhone() {
+  const accessToken = await mobileGoogleSignIn(WEB_APP_URL);
+  await signInWithCredential(fb().auth, GoogleAuthProvider.credential(null, accessToken));
+}
+
+/** Main sign-in: Google's account window, system browser loopback on desktop, or the website hand-off on phones. */
 export async function signInWithGoogle() {
   if (isTauri()) {
     const accessToken = await desktopGoogleSignIn(DESKTOP_AUTH_ORIGIN);
     await signInWithCredential(fb().auth, GoogleAuthProvider.credential(null, accessToken));
     return;
   }
-  if (isCapacitor()) {
-    const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: 'select_account' });
-    await signInWithRedirect(fb().auth, provider);
-    return;
-  }
+  if (isCapacitor()) return signInOnPhone();
   if (!googleClientId) return signInWithFirebasePopup();
   const accessToken = await requestGoogleAccessToken();
   await signInWithCredential(fb().auth, GoogleAuthProvider.credential(null, accessToken));
@@ -79,6 +83,7 @@ export async function signInWithGoogle() {
 
 /** Alternative: Firebase's built-in popup (falls back to redirect if popups are blocked). */
 export async function signInWithFirebasePopup() {
+  if (isCapacitor()) return signInOnPhone();
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
   try {

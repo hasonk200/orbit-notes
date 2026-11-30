@@ -19,6 +19,7 @@ import { onOpenLocalFile, takePendingLocalFiles } from './lib/native';
 // Sign-in pages need the Firebase SDK; load them only when they are opened.
 const ConnectPage = lazy(() => import('./views/ConnectPage').then((m) => ({ default: m.ConnectPage })));
 const DesktopAuthPage = lazy(() => import('./views/DesktopAuthPage').then((m) => ({ default: m.DesktopAuthPage })));
+const MobileAuthPage = lazy(() => import('./views/MobileAuthPage').then((m) => ({ default: m.MobileAuthPage })));
 import { isMobileNow, useIsMobile } from './mobile/useIsMobile';
 import { MobileNav } from './mobile/MobileNav';
 import { KeyboardToolbar } from './mobile/KeyboardToolbar';
@@ -168,6 +169,7 @@ export default function App() {
   // The approval & desktop auth bridge pages stand on their own, without the sidebar or notes.
   if (location.pathname === '/connect') return <Suspense fallback={<div className="boot">{tr('Loading Orbit…')}</div>}><ConnectPage /></Suspense>;
   if (location.pathname === '/desktop-auth') return <Suspense fallback={<div className="boot">{tr('Loading Orbit…')}</div>}><DesktopAuthPage /></Suspense>;
+  if (location.pathname === '/mobile-auth') return <Suspense fallback={<div className="boot">{tr('Loading Orbit…')}</div>}><MobileAuthPage /></Suspense>;
   if (!ready) return <div className="boot">{tr('Loading Orbit…')}</div>;
 
   return (

@@ -96,6 +96,71 @@ export function ensureMarkdownExt(filePath: string): string {
   return /\.(?:md|markdown)$/i.test(trimmed) ? trimmed : `${trimmed}.md`;
 }
 
+/** Custom URL scheme the phone app registers, so the website can hand a sign-in back to it. */
+export const MOBILE_AUTH_SCHEME = 'io.github.hasonk200.orbit';
+
+/** Validate the anti-forgery state parameter for /mobile-auth. */
+export function parseMobileAuthParams(search: string): { state: string } | null {
+  const state = new URLSearchParams(search).get('state') ?? '';
+  return /^[a-f0-9]{16,128}$/i.test(state) ? { state } : null;
+}
+
+/** The link that opens the phone app with a Google access token (kept in the fragment, out of logs). */
+export function mobileAuthCallbackUrl(state: string, accessToken: string): string {
+  return `${MOBILE_AUTH_SCHEME}://auth#state=${encodeURIComponent(state)}&access_token=${encodeURIComponent(accessToken)}`;
+}
+
+/** Read the access token from the link the website opened, if it belongs to this sign-in attempt. */
+export function parseMobileAuthCallback(url: string, expectedState: string): string | null {
+  if (!url.toLowerCase().startsWith(`${MOBILE_AUTH_SCHEME}://auth`)) return null;
+  const i = url.search(/[#?]/);
+  if (i < 0) return null;
+  const params = new URLSearchParams(url.slice(i + 1));
+  const token = params.get('access_token') ?? '';
+  if (!expectedState || params.get('state') !== expectedState || !token) return null;
+  return token;
+}
+
+/**
+ * Phone sign-in: Google won't sign in inside the app's web view, so open the Orbit website in the
+ * system browser, let it sign in with Google, and wait for it to open the app again with the token.
+ */
+export async function mobileGoogleSignIn(webAppUrl: string): Promise<string> {
+  if (!isCapacitor()) throw new Error('Phone sign-in is only available in the phone app.');
+  const [{ App }, { Browser }] = await Promise.all([import('@capacitor/app'), import('@capacitor/browser')]);
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const state = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return new Promise<string>((resolve, reject) => {
+    let done = false;
+    const handles: { remove: () => Promise<void> }[] = [];
+    const finish = (fn: () => void) => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timeout);
+      handles.forEach((h) => void h.remove());
+      fn();
+    };
+    const timeout = window.setTimeout(
+      () => finish(() => reject(Object.assign(new Error('Sign-in timed out. Try again.'), { code: 'auth/timeout' }))),
+      10 * 60 * 1000,
+    );
+    void App.addListener('appUrlOpen', ({ url }) => {
+      const token = parseMobileAuthCallback(url, state);
+      if (!token) return;
+      void Browser.close().catch(() => undefined);
+      finish(() => resolve(token));
+    }).then((h) => handles.push(h));
+    void Browser.addListener('browserFinished', () => {
+      // The browser also closes when it hands the sign-in back, so give that a moment to arrive.
+      window.setTimeout(
+        () => finish(() => reject(Object.assign(new Error('Sign-in window was closed.'), { code: 'auth/popup-closed-by-user' }))),
+        2500,
+      );
+    }).then((h) => handles.push(h));
+    void Browser.open({ url: `${webAppUrl}/mobile-auth?state=${state}` }).catch((err) => finish(() => reject(err)));
+  });
+}
+
 /** Validate loopback port + CSRF state parameters for /desktop-auth. */
 export function parseDesktopAuthParams(search: string): { port: number; state: string } | null {
   const params = new URLSearchParams(search);

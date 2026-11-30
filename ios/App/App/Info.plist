@@ -66,5 +66,16 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>io.github.hasonk200.orbit</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>io.github.hasonk200.orbit</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>
