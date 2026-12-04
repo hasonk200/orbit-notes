@@ -57,6 +57,18 @@ try {
     throw "Tracked files have uncommitted changes. Commit or stash them before releasing.`n$dirty"
   }
 
+  if (-not $DryRun) {
+    RunStep '1/7 Pulling latest main and tags' {
+      git fetch origin --tags
+      if ($LASTEXITCODE -eq 0) { git pull --ff-only origin main }
+    }
+  } else {
+    git fetch origin --tags --quiet
+    if ($LASTEXITCODE -ne 0) {
+      throw 'Failed to fetch remote tags from origin.'
+    }
+  }
+
   $pkgPath = Join-Path $RepoRoot 'package.json'
   $curPkg = [IO.File]::ReadAllText($pkgPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
   $curVer = [string]$curPkg.version
@@ -80,13 +92,18 @@ try {
   if ($existingTag) {
     throw "Tag $Tag already exists locally."
   }
-
-  if ($DryRun) {
-    Write-Host "[DRY-RUN] Verified clean main branch. Would pull main, auto-sync npm ci if lockfiles changed, run checks, bump $curVer -> $CleanVer, open/merge PR (or push main), and tag $Tag."
-    exit 0
+  $remoteTag = git ls-remote --tags origin "refs/tags/$Tag"
+  if ($LASTEXITCODE -ne 0) {
+    throw 'Failed to check remote tags on origin.'
+  }
+  if ($remoteTag) {
+    throw "Tag $Tag already exists on origin."
   }
 
-  RunStep '1/7 Pulling latest main' { git pull origin main }
+  if ($DryRun) {
+    Write-Host "[DRY-RUN] Verified clean main branch. Would auto-sync npm ci if lockfiles changed, run checks, bump $curVer -> $CleanVer, open/merge PR (or push main), and tag $Tag."
+    exit 0
+  }
 
   RunStep '2/7 Syncing dependencies (npm ci if needed)' {
     EnsureDepsSynced $RepoRoot
