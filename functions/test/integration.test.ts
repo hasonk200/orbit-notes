@@ -353,13 +353,14 @@ test('Routines: listed with their state for a day, checked off, retried and undo
   await seed(routine('pill', { title: '食鎂', cadence: 'daily', order: 0, completions: { '2026-12-03': created } }));
   await seed(routine('gym', { title: '健身', cadence: 'weekly', weekdays: [2, 4], order: 1 }));
   await seed(routine('tidy', { title: '整理 AI 筆記', cadence: 'weekends', order: 2, space: 'ai' }));
+  await seed(routine('card', { title: '信用卡還款', cadence: 'monthly', monthDay: 7, remindDaysBefore: 3, order: 3 }));
   await meta.doc('routine-gone').set({ json: JSON.stringify(routine('gone', { title: 'Deleted', cadence: 'daily' })), updatedAt: created, deleted: true });
   await meta.doc('pinned').set({ json: '[]', updatedAt: created, deleted: false });
 
   // 2026-12-04 is a Friday.
   const day = '2026-12-04';
   const all = await api(reader, 'list_routines', { date: day });
-  assert.deepEqual(all.routines.map((r: { id: string }) => r.id), ['pill', 'gym', 'tidy']);
+  assert.deepEqual(all.routines.map((r: { id: string }) => r.id), ['pill', 'gym', 'tidy', 'card']);
   const pill = all.routines[0];
   assert.equal(pill.schedule, 'Every day');
   assert.equal(pill.due, true);
@@ -369,7 +370,19 @@ test('Routines: listed with their state for a day, checked off, retried and undo
   assert.equal(all.routines[1].schedule, 'Every Tue, Thu');
   assert.equal(all.routines[1].due, false);
   assert.equal(all.routines[2].space, 'ai');
-  assert.deepEqual((await api(reader, 'list_routines', { date: day, due_only: true })).routines.map((r: { id: string }) => r.id), ['pill']);
+  assert.deepEqual((await api(reader, 'list_routines', { date: day, due_only: true })).routines.map((r: { id: string }) => r.id), ['pill', 'card']);
+  // A monthly routine with a reminder is due 3 days before its day, and a check-off counts for that day.
+  const card = all.routines[3];
+  assert.equal(card.schedule, 'Monthly on day 7, reminder 3 days before');
+  assert.equal(card.remind_days_before, 3);
+  assert.deepEqual(card.reminder, { due_date: '2026-12-07' });
+  assert.equal(card.due, true);
+  assert.equal(card.done, false);
+  assert.equal((await api(reader, 'list_routines', { date: '2026-12-03' })).routines[3].due, false);
+  const paid = await api(writer, 'complete_routine', { ...write(), routine_id: 'card', date: day });
+  assert.equal(paid.routine.done, true);
+  assert.deepEqual(Object.keys(JSON.parse((await meta.doc('routine-card').get()).data()!.json).completions), ['2026-12-07']);
+  assert.equal((await api(reader, 'list_routines', { date: '2026-12-05' })).routines[3].due, false);
   assert.deepEqual((await api(reader, 'list_routines', { date: day, space: 'ai' })).routines.map((r: { id: string }) => r.id), ['tidy']);
   assert.match(all.url, /\/routines$/);
 

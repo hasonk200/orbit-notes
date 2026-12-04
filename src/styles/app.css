@@ -8139,3 +8139,18 @@ body.is-marquee-selecting * {
     transition: none;
   }
 }
+
+/* Monthly routine in its reminder window: "Due Dec 28 · in 3 days". */
+.routine-soon-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-color: transparent;
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.routine-lead {
+  color: var(--muted);
+}

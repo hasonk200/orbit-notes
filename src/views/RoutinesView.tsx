@@ -22,6 +22,10 @@ import {
   formatRoutineCadence,
   isRoutineDoneForDate,
   isRoutineDueOnDate,
+  formatRoutineLead,
+  ROUTINE_LEAD_CHOICES,
+  routineDateFor,
+  routineLeadDays,
   last7DaysStatus,
   ROUTINE_EMOJI_CHOICES,
   routineStreak,
@@ -34,6 +38,7 @@ import {
   type RoutineRec,
   type RoutineTimeSlot,
 } from '../lib/routines';
+import { RoutineReminderChip } from '../components/RoutineReminderChip';
 import { includesText } from '../lib/search';
 import { typeLabel } from '../lib/typeLabels';
 import { TaskTabs } from '../mobile/TaskTabs';
@@ -85,6 +90,7 @@ export function RoutinesView() {
   const [quickCadence, setQuickCadence] = useState<RoutineCadence>('daily');
   const [quickWeekdays, setQuickWeekdays] = useState<number[]>([6]); // default Sat
   const [quickMonthDay, setQuickMonthDay] = useState<number>(1);
+  const [quickLead, setQuickLead] = useState<number>(0);
 
   // Create / Edit modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -95,6 +101,7 @@ export function RoutinesView() {
   const [formCadence, setFormCadence] = useState<RoutineCadence>('daily');
   const [formWeekdays, setFormWeekdays] = useState<number[]>([6]);
   const [formMonthDay, setFormMonthDay] = useState<number>(1);
+  const [formLead, setFormLead] = useState<number>(0);
   const [formTimeSlot, setFormTimeSlot] = useState<RoutineTimeSlot>('anytime');
   const [formContextId, setFormContextId] = useState<string>('');
 
@@ -124,18 +131,18 @@ export function RoutinesView() {
 
   const dueTodayAll = useMemo(() => routines.filter((r) => isRoutineDueOnDate(r, today, today)), [routines, today]);
   const dueTodayOpenCount = useMemo(
-    () => dueTodayAll.filter((r) => !isRoutineDoneForDate(r, today)).length,
+    () => dueTodayAll.filter((r) => !isRoutineDoneForDate(r, routineDateFor(r, today))).length,
     [dueTodayAll, today],
   );
   const dueTodayDoneCount = dueTodayAll.length - dueTodayOpenCount;
   const dueTodayPct = dueTodayAll.length > 0 ? Math.round((dueTodayDoneCount / dueTodayAll.length) * 100) : 0;
 
   const todayOpen = useMemo(
-    () => filtered.filter((r) => isRoutineDueOnDate(r, today, today) && !isRoutineDoneForDate(r, today)),
+    () => filtered.filter((r) => isRoutineDueOnDate(r, today, today) && !isRoutineDoneForDate(r, routineDateFor(r, today))),
     [filtered, today],
   );
   const todayDone = useMemo(
-    () => filtered.filter((r) => isRoutineDueOnDate(r, today, today) && isRoutineDoneForDate(r, today)),
+    () => filtered.filter((r) => isRoutineDueOnDate(r, today, today) && isRoutineDoneForDate(r, routineDateFor(r, today))),
     [filtered, today],
   );
 
@@ -164,6 +171,13 @@ export function RoutinesView() {
     () => Array.from({ length: 31 }, (_, i) => ({ value: String(i + 1), label: tr('Day {day}', { day: i + 1 }) })),
     [tr],
   );
+  const leadOptions = useMemo(
+    () => ROUTINE_LEAD_CHOICES.map((d) => ({
+      value: String(d),
+      label: d === 0 ? tr('No early reminder') : d === 1 ? tr('Remind the day before') : tr('Remind {count} days before', { count: d }),
+    })),
+    [tr],
+  );
 
   const contextOptions = useMemo(() => {
     const candidates = activeObjects
@@ -186,6 +200,7 @@ export function RoutinesView() {
       cadence: quickCadence,
       weekdays: quickCadence === 'weekly' ? quickWeekdays : undefined,
       monthDay: quickCadence === 'monthly' ? quickMonthDay : undefined,
+      remindDaysBefore: quickCadence === 'monthly' ? quickLead : undefined,
     });
     setDraft('');
   };
@@ -198,6 +213,7 @@ export function RoutinesView() {
     setFormCadence(tab === 'weekly' ? 'weekends' : tab === 'monthly' ? 'monthly' : 'daily');
     setFormWeekdays([6]);
     setFormMonthDay(1);
+    setFormLead(0);
     setFormTimeSlot('anytime');
     setFormContextId('');
     setModalOpen(true);
@@ -211,6 +227,7 @@ export function RoutinesView() {
     setFormCadence(r.cadence);
     setFormWeekdays(r.weekdays?.length ? r.weekdays : [6]);
     setFormMonthDay(r.monthDay ?? 1);
+    setFormLead(routineLeadDays(r));
     setFormTimeSlot(r.timeSlot ?? 'anytime');
     setFormContextId(r.contextId ?? '');
     setModalOpen(true);
@@ -227,6 +244,7 @@ export function RoutinesView() {
         cadence: formCadence,
         weekdays: formCadence === 'weekly' ? formWeekdays : undefined,
         monthDay: formCadence === 'monthly' ? formMonthDay : undefined,
+        remindDaysBefore: formCadence === 'monthly' ? formLead : undefined,
         timeSlot: formTimeSlot,
         contextId: formContextId || null,
       });
@@ -238,6 +256,7 @@ export function RoutinesView() {
         cadence: formCadence,
         weekdays: formCadence === 'weekly' ? formWeekdays : undefined,
         monthDay: formCadence === 'monthly' ? formMonthDay : undefined,
+        remindDaysBefore: formCadence === 'monthly' ? formLead : undefined,
         timeSlot: formTimeSlot,
         contextId: formContextId || null,
       });
@@ -252,7 +271,9 @@ export function RoutinesView() {
   };
 
   const renderRow = (r: RoutineRec) => {
-    const done = isRoutineDoneForDate(r, today);
+    const countsFor = routineDateFor(r, today);
+    const done = isRoutineDoneForDate(r, countsFor);
+    const lead = routineLeadDays(r);
     const streak = routineStreak(r, today);
     const dots = last7DaysStatus(r, today);
     const ctxObj = r.contextId ? objMap.get(r.contextId) : undefined;
@@ -264,7 +285,7 @@ export function RoutinesView() {
           <input
             type="checkbox"
             checked={done}
-            onChange={() => void toggleRoutine(r.id, today)}
+            onChange={() => void toggleRoutine(r.id, countsFor)}
           />
           <span className="task-box round" />
         </label>
@@ -290,7 +311,11 @@ export function RoutinesView() {
           {r.timeSlot && r.timeSlot !== 'anytime' && (
             <span className="chip plain routine-slot-chip">{tr(timeSlotLabel(r.timeSlot))}</span>
           )}
-          <span className="chip plain routine-cadence-chip">{formatRoutineCadence(r, tr)}</span>
+          <RoutineReminderChip routine={r} iso={today} />
+          <span className="chip plain routine-cadence-chip">
+            {formatRoutineCadence(r, tr)}
+            {lead > 0 && <span className="routine-lead"> · {formatRoutineLead(lead, tr)}</span>}
+          </span>
           <div className="routine-dots" aria-label={tr('Last 7 days')}>
             {dots.map((d) => (
               <span key={d.iso} className={`routine-dot is-${d.state}`} title={d.iso} />
@@ -468,6 +493,16 @@ export function RoutinesView() {
               value={String(quickMonthDay)}
               onChange={(v) => setQuickMonthDay(Number(v) || 1)}
               options={monthDayOptions}
+            />
+          )}
+          {quickCadence === 'monthly' && (
+            <MenuSelect
+              look="field"
+              className="todo-quick-prio"
+              label={tr('Reminder')}
+              value={String(quickLead)}
+              onChange={(v) => setQuickLead(Number(v) || 0)}
+              options={leadOptions}
             />
           )}
         </div>
@@ -688,6 +723,18 @@ export function RoutinesView() {
                     value={String(formMonthDay)}
                     onChange={(v) => setFormMonthDay(Number(v) || 1)}
                     options={monthDayOptions}
+                  />
+                </label>
+              )}
+              {formCadence === 'monthly' && (
+                <label>
+                  <span>{tr('Reminder')}</span>
+                  <MenuSelect
+                    look="field"
+                    label={tr('Reminder')}
+                    value={String(formLead)}
+                    onChange={(v) => setFormLead(Number(v) || 0)}
+                    options={leadOptions}
                   />
                 </label>
               )}

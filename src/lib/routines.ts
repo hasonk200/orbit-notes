@@ -1,9 +1,13 @@
 import { db, uid, type Space } from '../db/schema';
-import { todayISO } from './dates';
 import { isChinese, type Translate } from './i18n';
 import { spaceMark } from './spaces';
 import { useUI } from '../store/uiStore';
-import { ROUTINE_KEY_PREFIX, routineMetaKey, toggleRoutineForDate, type RoutineCadence, type RoutineRec, type RoutineTimeSlot } from './routineRules';
+import { fromISODate, todayISO } from './dates';
+import {
+  MAX_ROUTINE_LEAD_DAYS, ROUTINE_KEY_PREFIX, routineLeadDays, routineMetaKey, toggleRoutineForDate, upcomingRoutineDate,
+  type RoutineCadence, type RoutineRec, type RoutineTimeSlot,
+} from './routineRules';
+import { differenceInCalendarDays } from 'date-fns';
 
 export * from './routineRules';
 
@@ -42,6 +46,7 @@ export async function createRoutine(input: {
   cadence: RoutineCadence;
   weekdays?: number[];
   monthDay?: number;
+  remindDaysBefore?: number;
   timeSlot?: RoutineTimeSlot;
   contextId?: string | null;
   space?: Space;
@@ -63,6 +68,7 @@ export async function createRoutine(input: {
     ...(input.cadence === 'monthly'
       ? { monthDay: Math.min(31, Math.max(1, Math.floor(input.monthDay ?? 1))) }
       : {}),
+    ...(routineLeadDays(input) ? { remindDaysBefore: routineLeadDays(input) } : {}),
     timeSlot: input.timeSlot ?? 'anytime',
     contextId: input.contextId || null,
     ...spaceMark(space),
@@ -95,6 +101,8 @@ export async function updateRoutine(
   else next.weekdays = [...new Set(next.weekdays?.length ? next.weekdays : [1])].sort((a, b) => a - b);
   if (next.cadence !== 'monthly') delete next.monthDay;
   else next.monthDay = Math.min(31, Math.max(1, Math.floor(next.monthDay ?? 1)));
+  if (routineLeadDays(next)) next.remindDaysBefore = routineLeadDays(next);
+  else delete next.remindDaysBefore;
   if (!next.note?.trim()) delete next.note;
   else next.note = next.note.trim();
   if (!next.icon) delete next.icon;
@@ -112,6 +120,22 @@ export async function toggleRoutine(id: string, iso = todayISO()): Promise<Routi
   const next = toggleRoutineForDate(cur, iso, now);
   await db.meta.put({ key, value: next });
   return next;
+}
+
+/** Lead-time choices for monthly routines, in days. */
+export const ROUTINE_LEAD_CHOICES = [0, 1, 2, 3, 5, 7, 10, 14].filter((d) => d <= MAX_ROUTINE_LEAD_DAYS);
+
+/** "On the day", "The day before" or "3 days before". */
+export function formatRoutineLead(days: number, tr: Translate): string {
+  if (days <= 0) return tr('On the day');
+  if (days === 1) return tr('The day before');
+  return tr('{count} days before', { count: days });
+}
+
+/** While a monthly routine is in its reminder window: its coming day and how many days are left. */
+export function routineReminder(r: RoutineRec, iso: string): { date: string; daysLeft: number } | null {
+  const date = upcomingRoutineDate(r, iso);
+  return date ? { date, daysLeft: differenceInCalendarDays(fromISODate(date), fromISODate(iso)) } : null;
 }
 
 export async function deleteRoutine(id: string) {

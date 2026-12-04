@@ -11,8 +11,8 @@ import { appendTask } from '../../src/lib/taskInput';
 import { AI_DOC_TYPE, AI_LOG_TYPE, AI_TYPES, aiDocTitle, aiLogId, aiLogTitle, appendAiWork, spaceOf } from '../../src/lib/spaces';
 import { classifyTaskKind } from '../../src/lib/tasks';
 import {
-  isRoutineDoneForDate, isRoutineDueOnDate, isRoutineMetaKey, last7DaysStatus, routineMetaKey, routineStreak, sortRoutines,
-  toggleRoutineForDate, type RoutineRec,
+  isRoutineDoneForDate, isRoutineDueOnDate, isRoutineMetaKey, last7DaysStatus, routineDateFor, routineLeadDays, routineMetaKey,
+  routineStreak, sortRoutines, toggleRoutineForDate, upcomingRoutineDate, type RoutineRec,
 } from '../../src/lib/routineRules';
 import { objectFingerprint } from '../../src/sync/objectVersions';
 
@@ -58,7 +58,7 @@ export const operations = {
   list_tasks: { description: 'List the items on Orbit’s To-do and Tasks pages: every to-do and project task in the user’s notes, with its source note. Filter by kind ("todo" or "task"), AI to-do kind ("confirm": waiting for the user, "next": left for the next AI session), completion, or due date. A page can hold fewer items than the limit while there are more: keep following next_cursor until it is null.', input: z.object({
     done: z.boolean().optional(), kind: taskKind.optional(), ai_todo: aiTodoKind.optional(), due_from: date.optional(), due_to: date.optional(), limit: page, cursor: z.string().max(1000).optional(),
   }), write: false },
-  list_routines: { description: 'List the user’s routines: the recurring habits on Orbit’s Routines page (every day, weekdays, once a weekend, chosen weekdays, or a day each month). Routines are not tasks and are not in notes, so list_tasks and search_notes do not show them. For each routine you get its schedule, whether it is due and done on the given day, its streak and the last 7 days.', input: z.object({
+  list_routines: { description: 'List the user’s routines: the recurring habits on Orbit’s Routines page (every day, weekdays, once a weekend, chosen weekdays, or a day each month). Routines are not tasks and are not in notes, so list_tasks and search_notes do not show them. For each routine you get its schedule, whether it is due and done on the given day, its streak and the last 7 days. A monthly routine can have a reminder lead time: in the days before its day it is already due, and reminder gives that coming day.', input: z.object({
     date: date.describe('The day to report on: usually today in the user’s local calendar.'),
     due_only: z.boolean().default(false).describe('Only routines due on that day.'),
     space: space.optional().describe('Only routines in the user’s own space ("me") or the AI workspace ("ai"). Omit for both.'),
@@ -112,7 +112,7 @@ export const operations = {
   update_task: { description: 'Complete, reopen, reschedule, reprioritize, or change kind ("todo" / "task") of a task in its source note. Read the note for the task ID and version.', input: z.object({
     ...request, ...existing, task_id: id, done: z.boolean().optional(), ...taskFields,
   }).refine((input) => input.done !== undefined || input.due !== undefined || input.priority !== undefined || input.kind !== undefined, 'Supply a task change.'), write: true },
-  complete_routine: { description: 'Check off a routine for a day, or clear that check with done: false. Use the routine id from list_routines. A weekend routine counts once per weekend and a monthly one once per month. Nothing changes if the routine is already in that state. Can be undone with undo_change.', input: z.object({
+  complete_routine: { description: 'Check off a routine for a day, or clear that check with done: false. Use the routine id from list_routines. A weekend routine counts once per weekend and a monthly one once per month; during a monthly routine’s reminder window the check counts for its coming day. Nothing changes if the routine is already in that state. Can be undone with undo_change.', input: z.object({
     ...request, routine_id: id, date: date.describe('The day in the user’s local calendar, usually today.'),
     done: z.boolean().default(true).describe('true (default) to check it off, false to clear the check.'),
   }), write: true },
@@ -197,7 +197,10 @@ function routineSchedule(r: RoutineRec) {
       const days = [...new Set(r.weekdays?.length ? r.weekdays : [1])].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
       return 'Every ' + days.map((d) => WEEKDAY_NAMES[d]).join(', ');
     }
-    case 'monthly': return `Monthly on day ${r.monthDay ?? 1}`;
+    case 'monthly': {
+      const lead = routineLeadDays(r);
+      return `Monthly on day ${r.monthDay ?? 1}` + (lead ? `, reminder ${lead} day${lead === 1 ? '' : 's'} before` : '');
+    }
   }
 }
 
@@ -213,7 +216,8 @@ function publicRoutine(r: RoutineRec, day: string) {
     id: r.id, title: r.title, note: r.note ?? null, icon: r.icon ?? null, schedule: routineSchedule(r), cadence: r.cadence,
     weekdays: r.cadence === 'weekly' ? r.weekdays ?? [1] : null, month_day: r.cadence === 'monthly' ? r.monthDay ?? 1 : null,
     time_of_day: r.timeSlot ?? 'anytime', space: r.space === 'ai' ? 'ai' : 'me',
-    due: isRoutineDueOnDate(r, day, day), done: isRoutineDoneForDate(r, day), streak: routineStreak(r, day),
+    remind_days_before: routineLeadDays(r) || null, reminder: upcomingRoutineDate(r, day) ? { due_date: upcomingRoutineDate(r, day) } : null,
+    due: isRoutineDueOnDate(r, day, day), done: isRoutineDoneForDate(r, routineDateFor(r, day)), streak: routineStreak(r, day),
     last_7_days: last7DaysStatus(r, day).map(({ iso, state }) => ({ date: iso, state })),
     version: String(r.updatedAt),
   };
@@ -520,8 +524,9 @@ export function createNotesService(db: Firestore, appUrl: URL) {
           after = { ...JSON.parse(undone.before_json!) as RoutineRec, updatedAt: now };
         } else {
           const args = operations.complete_routine.input.parse(validation.data);
-          if (isRoutineDoneForDate(before, args.date) === args.done) return { record: null, routine: before };
-          after = toggleRoutineForDate(before, args.date, now);
+          const countsFor = routineDateFor(before, args.date);
+          if (isRoutineDoneForDate(before, countsFor) === args.done) return { record: null, routine: before };
+          after = toggleRoutineForDate(before, countsFor, now);
         }
         const record: Change = {
           id: input.request_id, note_id: routineRef.id, routine_id: routineId, title: after.title, action: operation, actor: actor.name,
