@@ -48,13 +48,23 @@ function EnsureDepsSynced([string]$Dir, [string]$NpmPrefix = '') {
 
 Push-Location $RepoRoot
 try {
+  $autoStashed = $false
   $branch = (git rev-parse --abbrev-ref HEAD).Trim()
   if ($branch -ne 'main') {
     throw "Please run release from 'main' (currently on '$branch')."
   }
   $dirty = git status --porcelain --untracked-files=no
   if ($dirty) {
-    throw "Tracked files have uncommitted changes. Commit or stash them before releasing.`n$dirty"
+    if ($DryRun) {
+      Write-Host "[DRY-RUN] Uncommitted tracked changes detected (would auto-stash before releasing and restore afterward):`n$dirty" -ForegroundColor Yellow
+    } else {
+      Write-Host 'Stashing local uncommitted changes before release...' -ForegroundColor Yellow
+      git stash push -m 'orbit-release-auto-stash'
+      if ($LASTEXITCODE -ne 0) {
+        throw 'Failed to stash local changes.'
+      }
+      $autoStashed = $true
+    }
   }
 
   if (-not $DryRun) {
@@ -176,5 +186,17 @@ try {
   Write-Host "Release $Tag pushed! GitHub Actions is now building Web, Windows, and Android."
   Write-Host 'Once finished (~3 min), double-click Update Orbit Desktop to upgrade locally.'
 } finally {
+  if ($autoStashed) {
+    $curBranch = (git rev-parse --abbrev-ref HEAD).Trim()
+    if ($curBranch -eq 'main') {
+      Write-Host 'Restoring stashed local changes...' -ForegroundColor Cyan
+      git stash pop
+      if ($LASTEXITCODE -ne 0) {
+        Write-Host "[WARN] Could not auto-restore stashed changes cleanly. Your edits are still saved in git stash (run 'git stash list')." -ForegroundColor Yellow
+      }
+    } else {
+      Write-Host "[WARN] Release stopped on branch '$curBranch'. Your stashed local changes are still safely saved in git stash (switch back to main and run 'git stash pop')." -ForegroundColor Yellow
+    }
+  }
   Pop-Location
 }
