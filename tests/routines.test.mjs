@@ -18,9 +18,13 @@ const {
   isRoutineScheduledOnDate,
   last7DaysStatus,
   pickRoutineDay,
+  routineDateFor,
   routineDays,
+  routineLeadDays,
+  routineReminder,
   routineStreak,
   toggleRoutineForDate,
+  upcomingRoutineDate,
 } = await vite.ssrLoadModule('/src/lib/routines.ts');
 const { translators } = await vite.ssrLoadModule('/src/lib/i18n.ts');
 
@@ -145,4 +149,72 @@ test('days before a routine was created are not shown as missed', () => {
   const r = makeRoutine({ cadence: 'daily', createdAt: new Date(2026, 10, 25, 9).getTime(), completions: {} });
   const states = last7DaysStatus(r, '2026-11-26').map((d) => d.state);
   assert.deepEqual(states, ['off', 'off', 'off', 'off', 'off', 'missed', 'today-open']);
+});
+
+test('monthly reminders: due a few days early, and a check-off then counts for the coming day', () => {
+  const at = (y, m, d) => new Date(y, m - 1, d, 12).getTime();
+  // Statement on the 28th, reminder 3 days before.
+  let card = makeRoutine({ cadence: 'monthly', monthDay: 28, remindDaysBefore: 3, createdAt: at(2026, 11, 1) });
+  assert.equal(upcomingRoutineDate(card, '2026-12-24'), null);
+  assert.equal(upcomingRoutineDate(card, '2026-12-25'), '2026-12-28');
+  assert.equal(upcomingRoutineDate(card, '2026-12-27'), '2026-12-28');
+  assert.equal(upcomingRoutineDate(card, '2026-12-28'), null);
+  assert.deepEqual(routineReminder(card, '2026-12-25'), { date: '2026-12-28', daysLeft: 3 });
+  assert.equal(isRoutineDueOnDate(card, '2026-12-24', '2026-12-24'), false);
+  assert.equal(isRoutineDueOnDate(card, '2026-12-25', '2026-12-25'), true);
+
+  // Checked off on the 25th: recorded for the 28th, still listed that day, gone after.
+  card = toggleRoutineForDate(card, routineDateFor(card, '2026-12-25'), at(2026, 12, 25));
+  assert.deepEqual(Object.keys(card.completions), ['2026-12-28']);
+  assert.equal(isRoutineDoneForDate(card, routineDateFor(card, '2026-12-25')), true);
+  assert.equal(isRoutineDueOnDate(card, '2026-12-25', '2026-12-25'), true);
+  assert.equal(isRoutineDueOnDate(card, '2026-12-26', '2026-12-26'), false);
+  assert.equal(isRoutineDoneForDate(card, '2026-12-28'), true);
+  assert.equal(isRoutineDueOnDate(card, '2026-12-29', '2026-12-29'), false);
+  // Unchecking during the window clears that month again.
+  card = toggleRoutineForDate(card, routineDateFor(card, '2026-12-26'), at(2026, 12, 26));
+  assert.deepEqual(card.completions, {});
+
+  // The window can reach back into the previous month.
+  let due = makeRoutine({ cadence: 'monthly', monthDay: 2, remindDaysBefore: 5, createdAt: at(2026, 10, 1), completions: { '2026-11-02': at(2026, 11, 2) } });
+  assert.equal(upcomingRoutineDate(due, '2026-11-26'), null);
+  assert.equal(upcomingRoutineDate(due, '2026-11-27'), '2026-12-02');
+  due = toggleRoutineForDate(due, routineDateFor(due, '2026-11-28'), at(2026, 11, 28));
+  assert.equal(isRoutineDoneForDate(due, '2026-12-02'), true);
+  assert.equal(isRoutineDoneForDate(due, '2026-11-28'), true); // November was already done
+  // A month whose day passed unchecked stays on that month first...
+  const overdue = makeRoutine({ cadence: 'monthly', monthDay: 2, remindDaysBefore: 5, createdAt: at(2026, 10, 1) });
+  assert.equal(upcomingRoutineDate(overdue, '2026-11-29'), null);
+  assert.equal(routineDateFor(overdue, '2026-11-29'), '2026-11-29');
+  assert.equal(isRoutineDueOnDate(overdue, '2026-11-29', '2026-11-29'), true);
+  // ...unless the routine did not exist yet on that day.
+  const fresh = { ...overdue, createdAt: at(2026, 11, 20) };
+  assert.equal(upcomingRoutineDate(fresh, '2026-11-29'), '2026-12-02');
+
+  // Day 31 in February falls on the 28th; lead times only apply to monthly routines and are capped.
+  const endOfMonth = makeRoutine({ cadence: 'monthly', monthDay: 31, remindDaysBefore: 2, createdAt: at(2027, 1, 1) });
+  assert.equal(upcomingRoutineDate(endOfMonth, '2027-02-26'), '2027-02-28');
+  assert.equal(routineLeadDays({ cadence: 'weekly', remindDaysBefore: 3 }), 0);
+  assert.equal(routineLeadDays({ cadence: 'monthly', remindDaysBefore: 40 }), 27);
+  assert.equal(routineLeadDays({ cadence: 'monthly' }), 0);
+});
+
+test('heads-up routines: acknowledged on their day (or in the reminder window) and gone after it', () => {
+  const at = (y, m, d) => new Date(y, m - 1, d, 12).getTime();
+  const statement = makeRoutine({ cadence: 'monthly', monthDay: 5, remindDaysBefore: 1, notice: true, createdAt: at(2026, 11, 1) });
+  assert.equal(isRoutineDueOnDate(statement, '2026-12-03', '2026-12-03'), false);
+  assert.equal(isRoutineDueOnDate(statement, '2026-12-04', '2026-12-04'), true); // reminder window
+  assert.equal(isRoutineDueOnDate(statement, '2026-12-05', '2026-12-05'), true); // its day
+  // Never acknowledged: it does not linger for the rest of the month like a to-do would.
+  assert.equal(isRoutineDueOnDate(statement, '2026-12-06', '2026-12-06'), false);
+  assert.equal(isRoutineDueOnDate({ ...statement, notice: false }, '2026-12-06', '2026-12-06'), true);
+  // An unacknowledged month is not "overdue", so next month's reminder still starts on time.
+  assert.equal(upcomingRoutineDate({ ...statement, monthDay: 1 }, '2026-12-31'), '2027-01-01');
+  assert.equal(upcomingRoutineDate({ ...statement, monthDay: 1, notice: false }, '2026-12-31'), null);
+  // "Got it" uses the same record as a check-off.
+  const seen = toggleRoutineForDate(statement, routineDateFor(statement, '2026-12-04'), at(2026, 12, 4));
+  assert.equal(isRoutineDoneForDate(seen, '2026-12-05'), true);
+  const weekly = makeRoutine({ cadence: 'weekly', weekdays: [1], notice: true });
+  assert.equal(isRoutineDueOnDate(weekly, '2026-11-30', '2026-11-30'), true);
+  assert.equal(isRoutineDueOnDate(weekly, '2026-12-01', '2026-12-01'), false);
 });

@@ -1,6 +1,8 @@
 import { askConfirm } from '../components/ConfirmDialog';
 import {
+  BellRing,
   CalendarClock,
+  Check,
   CheckCircle2,
   Flame,
   Pencil,
@@ -22,6 +24,10 @@ import {
   formatRoutineCadence,
   isRoutineDoneForDate,
   isRoutineDueOnDate,
+  formatRoutineLead,
+  ROUTINE_LEAD_CHOICES,
+  routineDateFor,
+  routineLeadDays,
   last7DaysStatus,
   ROUTINE_EMOJI_CHOICES,
   routineStreak,
@@ -34,6 +40,7 @@ import {
   type RoutineRec,
   type RoutineTimeSlot,
 } from '../lib/routines';
+import { RoutineReminderChip } from '../components/RoutineReminderChip';
 import { includesText } from '../lib/search';
 import { typeLabel } from '../lib/typeLabels';
 import { TaskTabs } from '../mobile/TaskTabs';
@@ -85,6 +92,8 @@ export function RoutinesView() {
   const [quickCadence, setQuickCadence] = useState<RoutineCadence>('daily');
   const [quickWeekdays, setQuickWeekdays] = useState<number[]>([6]); // default Sat
   const [quickMonthDay, setQuickMonthDay] = useState<number>(1);
+  const [quickLead, setQuickLead] = useState<number>(0);
+  const [quickNotice, setQuickNotice] = useState(false);
 
   // Create / Edit modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -95,6 +104,8 @@ export function RoutinesView() {
   const [formCadence, setFormCadence] = useState<RoutineCadence>('daily');
   const [formWeekdays, setFormWeekdays] = useState<number[]>([6]);
   const [formMonthDay, setFormMonthDay] = useState<number>(1);
+  const [formLead, setFormLead] = useState<number>(0);
+  const [formNotice, setFormNotice] = useState(false);
   const [formTimeSlot, setFormTimeSlot] = useState<RoutineTimeSlot>('anytime');
   const [formContextId, setFormContextId] = useState<string>('');
 
@@ -122,20 +133,29 @@ export function RoutinesView() {
     });
   }, [routines, search, objMap, tr]);
 
-  const dueTodayAll = useMemo(() => routines.filter((r) => isRoutineDueOnDate(r, today, today)), [routines, today]);
+  // Heads-ups are not work: they stay out of the progress card and get their own section.
+  const dueTodayAll = useMemo(() => routines.filter((r) => !r.notice && isRoutineDueOnDate(r, today, today)), [routines, today]);
+  const noticeOpenCount = useMemo(
+    () => routines.filter((r) => r.notice && isRoutineDueOnDate(r, today, today) && !isRoutineDoneForDate(r, routineDateFor(r, today))).length,
+    [routines, today],
+  );
   const dueTodayOpenCount = useMemo(
-    () => dueTodayAll.filter((r) => !isRoutineDoneForDate(r, today)).length,
+    () => dueTodayAll.filter((r) => !isRoutineDoneForDate(r, routineDateFor(r, today))).length,
     [dueTodayAll, today],
   );
   const dueTodayDoneCount = dueTodayAll.length - dueTodayOpenCount;
   const dueTodayPct = dueTodayAll.length > 0 ? Math.round((dueTodayDoneCount / dueTodayAll.length) * 100) : 0;
 
   const todayOpen = useMemo(
-    () => filtered.filter((r) => isRoutineDueOnDate(r, today, today) && !isRoutineDoneForDate(r, today)),
+    () => filtered.filter((r) => !r.notice && isRoutineDueOnDate(r, today, today) && !isRoutineDoneForDate(r, routineDateFor(r, today))),
     [filtered, today],
   );
   const todayDone = useMemo(
-    () => filtered.filter((r) => isRoutineDueOnDate(r, today, today) && isRoutineDoneForDate(r, today)),
+    () => filtered.filter((r) => !r.notice && isRoutineDueOnDate(r, today, today) && isRoutineDoneForDate(r, routineDateFor(r, today))),
+    [filtered, today],
+  );
+  const todayNotices = useMemo(
+    () => filtered.filter((r) => r.notice && isRoutineDueOnDate(r, today, today) && !isRoutineDoneForDate(r, routineDateFor(r, today))),
     [filtered, today],
   );
 
@@ -151,17 +171,24 @@ export function RoutinesView() {
 
   const counts = useMemo(
     () => ({
-      today: dueTodayOpenCount,
+      today: dueTodayOpenCount + noticeOpenCount,
       daily: routines.filter((r) => r.cadence === 'daily' || r.cadence === 'weekdays').length,
       weekly: routines.filter((r) => r.cadence === 'weekends' || r.cadence === 'weekly').length,
       monthly: routines.filter((r) => r.cadence === 'monthly').length,
       all: routines.length,
     }),
-    [routines, dueTodayOpenCount],
+    [routines, dueTodayOpenCount, noticeOpenCount],
   );
 
   const monthDayOptions = useMemo(
     () => Array.from({ length: 31 }, (_, i) => ({ value: String(i + 1), label: tr('Day {day}', { day: i + 1 }) })),
+    [tr],
+  );
+  const leadOptions = useMemo(
+    () => ROUTINE_LEAD_CHOICES.map((d) => ({
+      value: String(d),
+      label: d === 0 ? tr('No early reminder') : d === 1 ? tr('Remind the day before') : tr('Remind {count} days before', { count: d }),
+    })),
     [tr],
   );
 
@@ -186,6 +213,8 @@ export function RoutinesView() {
       cadence: quickCadence,
       weekdays: quickCadence === 'weekly' ? quickWeekdays : undefined,
       monthDay: quickCadence === 'monthly' ? quickMonthDay : undefined,
+      remindDaysBefore: quickCadence === 'monthly' ? quickLead : undefined,
+      notice: quickNotice,
     });
     setDraft('');
   };
@@ -198,6 +227,8 @@ export function RoutinesView() {
     setFormCadence(tab === 'weekly' ? 'weekends' : tab === 'monthly' ? 'monthly' : 'daily');
     setFormWeekdays([6]);
     setFormMonthDay(1);
+    setFormLead(0);
+    setFormNotice(false);
     setFormTimeSlot('anytime');
     setFormContextId('');
     setModalOpen(true);
@@ -211,6 +242,8 @@ export function RoutinesView() {
     setFormCadence(r.cadence);
     setFormWeekdays(r.weekdays?.length ? r.weekdays : [6]);
     setFormMonthDay(r.monthDay ?? 1);
+    setFormLead(routineLeadDays(r));
+    setFormNotice(Boolean(r.notice));
     setFormTimeSlot(r.timeSlot ?? 'anytime');
     setFormContextId(r.contextId ?? '');
     setModalOpen(true);
@@ -227,6 +260,8 @@ export function RoutinesView() {
         cadence: formCadence,
         weekdays: formCadence === 'weekly' ? formWeekdays : undefined,
         monthDay: formCadence === 'monthly' ? formMonthDay : undefined,
+        remindDaysBefore: formCadence === 'monthly' ? formLead : undefined,
+        notice: formNotice,
         timeSlot: formTimeSlot,
         contextId: formContextId || null,
       });
@@ -238,6 +273,8 @@ export function RoutinesView() {
         cadence: formCadence,
         weekdays: formCadence === 'weekly' ? formWeekdays : undefined,
         monthDay: formCadence === 'monthly' ? formMonthDay : undefined,
+        remindDaysBefore: formCadence === 'monthly' ? formLead : undefined,
+        notice: formNotice,
         timeSlot: formTimeSlot,
         contextId: formContextId || null,
       });
@@ -252,22 +289,30 @@ export function RoutinesView() {
   };
 
   const renderRow = (r: RoutineRec) => {
-    const done = isRoutineDoneForDate(r, today);
+    const countsFor = routineDateFor(r, today);
+    const done = isRoutineDoneForDate(r, countsFor);
+    const lead = routineLeadDays(r);
     const streak = routineStreak(r, today);
     const dots = last7DaysStatus(r, today);
     const ctxObj = r.contextId ? objMap.get(r.contextId) : undefined;
     const ctxType = ctxObj ? typeMap.get(ctxObj.typeId) : undefined;
 
     return (
-      <div key={r.id} className={`task-row routine-row${done ? ' done' : ''}`}>
-        <label className="task-check">
-          <input
-            type="checkbox"
-            checked={done}
-            onChange={() => void toggleRoutine(r.id, today)}
-          />
-          <span className="task-box round" />
-        </label>
+      <div key={r.id} className={`task-row routine-row${r.notice ? ` is-notice${done ? ' seen' : ''}` : done ? ' done' : ''}`}>
+        {r.notice ? (
+          <span className="routine-notice-icon" aria-hidden="true">
+            <BellRing size={15} />
+          </span>
+        ) : (
+          <label className="task-check">
+            <input
+              type="checkbox"
+              checked={done}
+              onChange={() => void toggleRoutine(r.id, countsFor)}
+            />
+            <span className="task-box round" />
+          </label>
+        )}
         <div className="task-row-main routine-main">
           <div className="task-row-text routine-title-line">
             {r.icon && <span className="routine-emoji">{r.icon}</span>}
@@ -287,16 +332,31 @@ export function RoutinesView() {
         </div>
 
         <div className="routine-meta">
+          {r.notice && (
+            <button
+              type="button"
+              className={done ? 'btn-ghost small routine-seen-btn' : 'btn small routine-seen-btn'}
+              onClick={() => void toggleRoutine(r.id, countsFor)}
+            >
+              {done ? tr('Mark as not seen') : <><Check size={14} /> {tr('Got it')}</>}
+            </button>
+          )}
           {r.timeSlot && r.timeSlot !== 'anytime' && (
             <span className="chip plain routine-slot-chip">{tr(timeSlotLabel(r.timeSlot))}</span>
           )}
-          <span className="chip plain routine-cadence-chip">{formatRoutineCadence(r, tr)}</span>
-          <div className="routine-dots" aria-label={tr('Last 7 days')}>
-            {dots.map((d) => (
-              <span key={d.iso} className={`routine-dot is-${d.state}`} title={d.iso} />
-            ))}
-          </div>
-          {streak >= 2 && (
+          <RoutineReminderChip routine={r} iso={today} />
+          <span className="chip plain routine-cadence-chip">
+            {formatRoutineCadence(r, tr)}
+            {lead > 0 && <span className="routine-lead"> · {formatRoutineLead(lead, tr)}</span>}
+          </span>
+          {!r.notice && (
+            <div className="routine-dots" aria-label={tr('Last 7 days')}>
+              {dots.map((d) => (
+                <span key={d.iso} className={`routine-dot is-${d.state}`} title={d.iso} />
+              ))}
+            </div>
+          )}
+          {!r.notice && streak >= 2 && (
             <span className="routine-streak" title={tr('{count} in a row', { count: streak })}>
               <Flame size={12} /> {streak}
             </span>
@@ -470,6 +530,25 @@ export function RoutinesView() {
               options={monthDayOptions}
             />
           )}
+          <button
+            type="button"
+            className={`chip plain routine-notice-pick${quickNotice ? ' is-picked' : ''}`}
+            aria-pressed={quickNotice}
+            title={tr('Just a heads-up: tap “Got it” when you have seen it')}
+            onClick={() => setQuickNotice((v) => !v)}
+          >
+            <BellRing size={13} /> {tr('Just a heads-up')}
+          </button>
+          {quickCadence === 'monthly' && (
+            <MenuSelect
+              look="field"
+              className="todo-quick-prio"
+              label={tr('Reminder')}
+              value={String(quickLead)}
+              onChange={(v) => setQuickLead(Number(v) || 0)}
+              options={leadOptions}
+            />
+          )}
         </div>
       </form>
 
@@ -495,13 +574,21 @@ export function RoutinesView() {
       {/* ---------- TODAY ---------- */}
       {tab === 'today' && (
         <div className="tasks-section-wrap">
-          {todayOpen.length === 0 && todayDone.length === 0 ? (
+          {todayOpen.length === 0 && todayDone.length === 0 && todayNotices.length === 0 ? (
             <div className="empty-inline center">
               <strong>{tr('No routines scheduled for today.')}</strong>
               <span>{tr('Add a daily habit like taking medicine, or a weekend check-in above.')}</span>
             </div>
           ) : (
             <>
+              {todayNotices.length > 0 && (
+                <section className="task-group">
+                  <h3>
+                    <BellRing size={14} className="muted" /> {tr('Heads-up')} <span className="count">{todayNotices.length}</span>
+                  </h3>
+                  {todayNotices.map(renderRow)}
+                </section>
+              )}
               {todayOpen.length > 0 && (
                 <section className="task-group">
                   <h3>
@@ -640,6 +727,22 @@ export function RoutinesView() {
             />
 
             <div className="routine-modal-field">
+              <span>{tr('Routine kind')}</span>
+              <div className="segmented small" role="radiogroup" aria-label={tr('Routine kind')}>
+                {([false, true] as const).map((n) => (
+                  <button key={String(n)} type="button" role="radio" aria-checked={formNotice === n} className={formNotice === n ? 'active' : ''} onClick={() => setFormNotice(n)}>
+                    {n ? <BellRing size={14} /> : <Check size={14} />} {tr(n ? 'Just a heads-up' : 'Something to do')}
+                  </button>
+                ))}
+              </div>
+              <p className="muted small routine-kind-help">
+                {tr(formNotice
+                  ? 'Tap “Got it” once you have seen it. It does not count toward progress, and it goes away after its day.'
+                  : 'Check it off when done. Monthly ones stay on your list until you do.')}
+              </p>
+            </div>
+
+            <div className="routine-modal-field">
               <span>{tr('Repeat')}</span>
               <div className="routine-cadence-picks">
                 {cadenceChoices.map(([c, label]) => (
@@ -688,6 +791,18 @@ export function RoutinesView() {
                     value={String(formMonthDay)}
                     onChange={(v) => setFormMonthDay(Number(v) || 1)}
                     options={monthDayOptions}
+                  />
+                </label>
+              )}
+              {formCadence === 'monthly' && (
+                <label>
+                  <span>{tr('Reminder')}</span>
+                  <MenuSelect
+                    look="field"
+                    label={tr('Reminder')}
+                    value={String(formLead)}
+                    onChange={(v) => setFormLead(Number(v) || 0)}
+                    options={leadOptions}
                   />
                 </label>
               )}

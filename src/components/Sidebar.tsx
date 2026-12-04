@@ -8,7 +8,7 @@ import { getOrCreateDayNote } from '../db/indexers';
 import { todayISO } from '../lib/dates';
 import { spaceOf } from '../lib/spaces';
 import { classifyTaskKind } from '../lib/tasks';
-import { isRoutineDoneForDate, isRoutineDueOnDate } from '../lib/routines';
+import { isRoutineDoneForDate, isRoutineDueOnDate, routineDateFor } from '../lib/routines';
 import { NewMenu } from './NewMenu';
 import { SyncIndicator } from './CloudSync';
 import { SpaceSwitcher } from './SpaceSwitcher';
@@ -76,7 +76,7 @@ export function Sidebar() {
         if ((t.due && t.due <= today) || t.status === 'in_progress') tasksC++;
       }
     }
-    const routinesC = routines.filter((r) => isRoutineDueOnDate(r, today, today) && !isRoutineDoneForDate(r, today)).length;
+    const routinesC = routines.filter((r) => isRoutineDueOnDate(r, today, today) && !isRoutineDoneForDate(r, routineDateFor(r, today))).length;
     return { openTodos: todosC, openTasks: tasksC, openRoutines: routinesC };
   }, [tasks, objMap, routines]);
 

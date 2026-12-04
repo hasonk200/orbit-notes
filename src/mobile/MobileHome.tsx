@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { BookOpen, CalendarDays, Check, ChevronRight, CircleCheck, Hash, Monitor, Moon, Network, Plus, Repeat, Settings, SquareCheckBig, Sun, Trash } from 'lucide-react';
 import { getOrCreateDaily } from '../db/indexers';
 import { dateLabel, todayISO } from '../lib/dates';
-import { isRoutineDoneForDate, isRoutineDueOnDate } from '../lib/routines';
+import { isRoutineDoneForDate, isRoutineDueOnDate, routineDateFor } from '../lib/routines';
 import { spaceOf } from '../lib/spaces';
 import { classifyTaskKind } from '../lib/tasks';
 import { typeLabel } from '../lib/typeLabels';
@@ -91,7 +91,7 @@ export function MobileHome() {
         if (t.due && t.due <= today) todos++;
       } else if ((t.due && t.due <= today) || t.status === 'in_progress') projectTasks++;
     }
-    const dueRoutines = routines.filter((r) => isRoutineDueOnDate(r, today, today) && !isRoutineDoneForDate(r, today)).length;
+    const dueRoutines = routines.filter((r) => isRoutineDueOnDate(r, today, today) && !isRoutineDoneForDate(r, routineDateFor(r, today))).length;
     return { todos, projectTasks, dueRoutines };
   }, [tasks, objMap, routines]);
 

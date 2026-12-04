@@ -1,7 +1,7 @@
 import { useT, useUI } from '../store/uiStore';
 import { askConfirm } from '../components/ConfirmDialog';
 import { useMemo, useState } from 'react';
-import { CalendarCheck, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, Clock, Link2, Pin, PinOff, Plus, Trash } from 'lucide-react';
+import { BellRing, CalendarCheck, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Check, CirclePlus, Clock, Link2, Pin, PinOff, Plus, Trash } from 'lucide-react';
 import { addDays, addMonths, endOfMonth, endOfWeek, getWeek, isSameMonth, isValid, startOfMonth, startOfWeek } from 'date-fns';
 import type { Obj, ObjType, TaskRec } from '../db/schema';
 import { getOrCreateDayNote, softDelete } from '../db/indexers';
@@ -9,7 +9,8 @@ import { displayTitle, togglePinned, useData, useObjMap, useSpaceRoutines, useSp
 import { AI_LOG_TYPE, spaceOf } from '../lib/spaces';
 import { objPath, useOpen, usePane } from '../store/pane';
 import { dailyTitle, dateLabel, fromISODate, toISODate, todayISO } from '../lib/dates';
-import { formatRoutineCadence, isRoutineDoneForDate, isRoutineDueOnDate, isRoutineScheduledOnDate, toggleRoutine } from '../lib/routines';
+import { formatRoutineCadence, isRoutineDoneForDate, isRoutineDueOnDate, isRoutineScheduledOnDate, routineDateFor, toggleRoutine } from '../lib/routines';
+import { RoutineReminderChip } from '../components/RoutineReminderChip';
 import { propertyLabel } from '../lib/typeLabels';
 import { Backlinks } from '../components/Backlinks';
 import { AiNotesPanel } from '../components/AiNotesPanel';
@@ -157,7 +158,7 @@ function DayDetail({ iso, idx, tab: shownTab, onTab, hideTabs }: { iso: string; 
       iso === today
         ? routines.filter((r) => isRoutineDueOnDate(r, iso, today))
         : routines.filter((r) => isRoutineScheduledOnDate(r, iso) || Boolean(r.completions?.[iso]));
-    return list.sort((a, b) => Number(isRoutineDoneForDate(a, iso)) - Number(isRoutineDoneForDate(b, iso)));
+    return list.sort((a, b) => Number(isRoutineDoneForDate(a, routineDateFor(a, iso))) - Number(isRoutineDoneForDate(b, routineDateFor(b, iso))));
   }, [routines, iso, today]);
   const tabs: [DayTab, string, number | null][] = [
     ['all', tr('All'), null],
@@ -203,19 +204,30 @@ function DayDetail({ iso, idx, tab: shownTab, onTab, hideTabs }: { iso: string; 
             </button>
           </div>
           {dayRoutines.map((r) => {
-            const done = isRoutineDoneForDate(r, iso);
+            const countsFor = routineDateFor(r, iso);
+            const done = isRoutineDoneForDate(r, countsFor);
             return (
-              <div key={r.id} className={`task-row routine-day-row${done ? ' done' : ''}`}>
-                <label className="task-check">
-                  <input type="checkbox" checked={done} onChange={() => void toggleRoutine(r.id, iso)} />
-                  <span className="task-box round" />
-                </label>
+              <div key={r.id} className={`task-row routine-day-row${r.notice ? ` is-notice${done ? ' seen' : ''}` : done ? ' done' : ''}`}>
+                {r.notice ? (
+                  <span className="routine-notice-icon" aria-hidden="true"><BellRing size={15} /></span>
+                ) : (
+                  <label className="task-check">
+                    <input type="checkbox" checked={done} onChange={() => void toggleRoutine(r.id, countsFor)} />
+                    <span className="task-box round" />
+                  </label>
+                )}
                 <div className="task-row-main">
                   <div className="task-row-text">
                     {r.icon && <span className="routine-emoji">{r.icon}</span>}
                     <span>{r.title}</span>
                   </div>
                 </div>
+                <RoutineReminderChip routine={r} iso={iso} />
+                {r.notice && (
+                  <button type="button" className={done ? 'btn-ghost small routine-seen-btn' : 'btn small routine-seen-btn'} onClick={() => void toggleRoutine(r.id, countsFor)}>
+                    {done ? tr('Mark as not seen') : <><Check size={14} /> {tr('Got it')}</>}
+                  </button>
+                )}
                 <span className="chip plain routine-cadence-chip">{formatRoutineCadence(r, tr)}</span>
               </div>
             );

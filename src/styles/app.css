@@ -8139,3 +8139,53 @@ body.is-marquee-selecting * {
     transition: none;
   }
 }
+
+/* Monthly routine in its reminder window: "Due Dec 28 · in 3 days". */
+.routine-soon-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-color: transparent;
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.routine-lead {
+  color: var(--muted);
+}
+
+/* Heads-up routines ("the statement is out"): a bell instead of a checkbox, and "Got it" instead of done. */
+.routine-notice-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 4px;
+  flex: none;
+  color: var(--info);
+}
+.routine-row.is-notice.seen .task-row-text,
+.routine-day-row.is-notice.seen .task-row-text {
+  color: var(--muted);
+}
+.routine-row.is-notice.seen .routine-notice-icon,
+.routine-day-row.is-notice.seen .routine-notice-icon {
+  color: var(--muted);
+}
+.routine-seen-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.routine-notice-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.routine-kind-help {
+  margin: 6px 0 0;
+}
+.routine-modal-field .segmented {
+  align-self: flex-start;
+}
