@@ -198,3 +198,23 @@ test('monthly reminders: due a few days early, and a check-off then counts for t
   assert.equal(routineLeadDays({ cadence: 'monthly', remindDaysBefore: 40 }), 27);
   assert.equal(routineLeadDays({ cadence: 'monthly' }), 0);
 });
+
+test('heads-up routines: acknowledged on their day (or in the reminder window) and gone after it', () => {
+  const at = (y, m, d) => new Date(y, m - 1, d, 12).getTime();
+  const statement = makeRoutine({ cadence: 'monthly', monthDay: 5, remindDaysBefore: 1, notice: true, createdAt: at(2026, 11, 1) });
+  assert.equal(isRoutineDueOnDate(statement, '2026-12-03', '2026-12-03'), false);
+  assert.equal(isRoutineDueOnDate(statement, '2026-12-04', '2026-12-04'), true); // reminder window
+  assert.equal(isRoutineDueOnDate(statement, '2026-12-05', '2026-12-05'), true); // its day
+  // Never acknowledged: it does not linger for the rest of the month like a to-do would.
+  assert.equal(isRoutineDueOnDate(statement, '2026-12-06', '2026-12-06'), false);
+  assert.equal(isRoutineDueOnDate({ ...statement, notice: false }, '2026-12-06', '2026-12-06'), true);
+  // An unacknowledged month is not "overdue", so next month's reminder still starts on time.
+  assert.equal(upcomingRoutineDate({ ...statement, monthDay: 1 }, '2026-12-31'), '2027-01-01');
+  assert.equal(upcomingRoutineDate({ ...statement, monthDay: 1, notice: false }, '2026-12-31'), null);
+  // "Got it" uses the same record as a check-off.
+  const seen = toggleRoutineForDate(statement, routineDateFor(statement, '2026-12-04'), at(2026, 12, 4));
+  assert.equal(isRoutineDoneForDate(seen, '2026-12-05'), true);
+  const weekly = makeRoutine({ cadence: 'weekly', weekdays: [1], notice: true });
+  assert.equal(isRoutineDueOnDate(weekly, '2026-11-30', '2026-11-30'), true);
+  assert.equal(isRoutineDueOnDate(weekly, '2026-12-01', '2026-12-01'), false);
+});

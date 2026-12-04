@@ -47,6 +47,7 @@ export async function createRoutine(input: {
   weekdays?: number[];
   monthDay?: number;
   remindDaysBefore?: number;
+  notice?: boolean;
   timeSlot?: RoutineTimeSlot;
   contextId?: string | null;
   space?: Space;
@@ -69,6 +70,7 @@ export async function createRoutine(input: {
       ? { monthDay: Math.min(31, Math.max(1, Math.floor(input.monthDay ?? 1))) }
       : {}),
     ...(routineLeadDays(input) ? { remindDaysBefore: routineLeadDays(input) } : {}),
+    ...(input.notice ? { notice: true } : {}),
     timeSlot: input.timeSlot ?? 'anytime',
     contextId: input.contextId || null,
     ...spaceMark(space),
@@ -103,6 +105,7 @@ export async function updateRoutine(
   else next.monthDay = Math.min(31, Math.max(1, Math.floor(next.monthDay ?? 1)));
   if (routineLeadDays(next)) next.remindDaysBefore = routineLeadDays(next);
   else delete next.remindDaysBefore;
+  if (!next.notice) delete next.notice;
   if (!next.note?.trim()) delete next.note;
   else next.note = next.note.trim();
   if (!next.icon) delete next.icon;

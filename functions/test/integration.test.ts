@@ -354,13 +354,19 @@ test('Routines: listed with their state for a day, checked off, retried and undo
   await seed(routine('gym', { title: '健身', cadence: 'weekly', weekdays: [2, 4], order: 1 }));
   await seed(routine('tidy', { title: '整理 AI 筆記', cadence: 'weekends', order: 2, space: 'ai' }));
   await seed(routine('card', { title: '信用卡還款', cadence: 'monthly', monthDay: 7, remindDaysBefore: 3, order: 3 }));
+  await seed(routine('stmt', { title: '信用卡出 statement', cadence: 'monthly', monthDay: 3, notice: true, order: 4 }));
   await meta.doc('routine-gone').set({ json: JSON.stringify(routine('gone', { title: 'Deleted', cadence: 'daily' })), updatedAt: created, deleted: true });
   await meta.doc('pinned').set({ json: '[]', updatedAt: created, deleted: false });
 
   // 2026-12-04 is a Friday.
   const day = '2026-12-04';
   const all = await api(reader, 'list_routines', { date: day });
-  assert.deepEqual(all.routines.map((r: { id: string }) => r.id), ['pill', 'gym', 'tidy', 'card']);
+  assert.deepEqual(all.routines.map((r: { id: string }) => r.id), ['pill', 'gym', 'tidy', 'card', 'stmt']);
+  // A heads-up from yesterday that was never acknowledged has dropped off.
+  assert.equal(all.routines[4].kind, 'heads_up');
+  assert.equal(all.routines[4].due, false);
+  assert.equal((await api(reader, 'list_routines', { date: '2026-12-03' })).routines[4].due, true);
+  assert.equal(all.routines[0].kind, 'to_do');
   const pill = all.routines[0];
   assert.equal(pill.schedule, 'Every day');
   assert.equal(pill.due, true);

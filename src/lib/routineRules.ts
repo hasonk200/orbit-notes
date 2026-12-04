@@ -21,6 +21,11 @@ export interface RoutineRec {
   monthDay?: number;
   /** For 'monthly': show the routine this many days before its day (1..MAX_ROUTINE_LEAD_DAYS). */
   remindDaysBefore?: number;
+  /**
+   * Just a heads-up (e.g. "the card statement is out"): acknowledged with "Got it" rather than done,
+   * left out of progress and streaks, and gone once its day has passed even if never acknowledged.
+   */
+  notice?: boolean;
   timeSlot?: RoutineTimeSlot;
   contextId?: string | null;
   space?: Space;
@@ -91,7 +96,7 @@ function monthlyTarget(d: Date, offset: number, monthDay: number | undefined): D
  * While this month's day has passed without a check-off, the routine stays on this month instead.
  */
 export function upcomingRoutineDate(
-  r: Pick<RoutineRec, 'cadence' | 'monthDay' | 'remindDaysBefore' | 'completions'> & { createdAt?: number },
+  r: Pick<RoutineRec, 'cadence' | 'monthDay' | 'remindDaysBefore' | 'notice' | 'completions'> & { createdAt?: number },
   iso: string,
 ): string | null {
   const lead = routineLeadDays(r);
@@ -99,7 +104,8 @@ export function upcomingRoutineDate(
   if (!lead || !isValid(d)) return null;
   const thisMonth = monthlyTarget(d, 0, r.monthDay);
   const createdIso = r.createdAt ? toISODate(new Date(r.createdAt)) : '';
-  const overdue = thisMonth <= d && toISODate(thisMonth) >= createdIso && !isRoutineDoneForDate(r, iso);
+  // A heads-up is never overdue: it is gone once its day has passed.
+  const overdue = !r.notice && thisMonth <= d && toISODate(thisMonth) >= createdIso && !isRoutineDoneForDate(r, iso);
   if (overdue) return null;
   for (const offset of [0, 1]) {
     const target = monthlyTarget(d, offset, r.monthDay);
@@ -111,7 +117,7 @@ export function upcomingRoutineDate(
 
 /** The day a check-off made on `iso` counts for: the coming day while in the reminder window, else `iso` itself. */
 export function routineDateFor(
-  r: Pick<RoutineRec, 'cadence' | 'monthDay' | 'remindDaysBefore' | 'completions'> & { createdAt?: number },
+  r: Pick<RoutineRec, 'cadence' | 'monthDay' | 'remindDaysBefore' | 'notice' | 'completions'> & { createdAt?: number },
   iso: string,
 ): string {
   return upcomingRoutineDate(r, iso) ?? iso;
@@ -135,7 +141,7 @@ export function isRoutineDoneForDate(r: Pick<RoutineRec, 'cadence' | 'completion
  * Monthly routines stay due for the rest of the month once their target day arrives until checked off.
  */
 export function isRoutineDueOnDate(
-  r: Pick<RoutineRec, 'cadence' | 'weekdays' | 'monthDay' | 'remindDaysBefore' | 'completions'> & { createdAt?: number },
+  r: Pick<RoutineRec, 'cadence' | 'weekdays' | 'monthDay' | 'remindDaysBefore' | 'notice' | 'completions'> & { createdAt?: number },
   iso: string,
   refTodayIso = todayISO(),
 ): boolean {
@@ -147,6 +153,7 @@ export function isRoutineDueOnDate(
       const checkedAt = r.completions?.[upcoming];
       return !isRoutineDoneForDate(r, upcoming) || (checkedAt !== undefined && toISODate(new Date(checkedAt)) === iso);
     }
+    if (r.notice) return false;
     const d = fromISODate(iso);
     if (!isValid(d)) return false;
     const target = effectiveMonthDay(d.getFullYear(), d.getMonth(), r.monthDay ?? 1);
