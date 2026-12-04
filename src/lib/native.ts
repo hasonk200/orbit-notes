@@ -155,6 +155,8 @@ export function initNative(): void {
   initialized = true;
 
   if (isCapacitor()) {
+    // The Android WebView draws edge to edge, under the status bar: app.css pads for it (see .capacitor-app).
+    document.documentElement.classList.add('capacitor-app');
     void import('@capacitor/app')
       .then(({ App }) =>
         App.addListener('backButton', ({ canGoBack }) => {
