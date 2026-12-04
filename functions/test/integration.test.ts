@@ -339,3 +339,102 @@ test('AI workspace: where notes go, the daily AI log, AI to-dos and AI documents
   assert.ok((await viaToken.listTools()).tools.some((t) => t.name === 'log_ai_work'));
   await viaToken.close();
 });
+
+test('Routines: listed with their state for a day, checked off, retried and undone', { skip: !emulators }, async () => {
+  const user = await account();
+  const writer = (await manage(user.idToken, '/connections', { name: 'Claude', scope: 'write' }, 201)).token;
+  const reader = (await manage(user.idToken, '/connections', { name: 'Reader', scope: 'read' }, 201)).token;
+  const meta = db.collection('users').doc(user.localId).collection('meta');
+  const created = Date.parse('2026-11-01T12:00:00Z');
+  const routine = (id: string, extra: object) => ({
+    id, completions: {}, order: 0, timeSlot: 'anytime', contextId: null, createdAt: created, updatedAt: created, ...extra,
+  });
+  const seed = async (rec: { id: string; updatedAt: number }) => meta.doc('routine-' + rec.id).set({ json: JSON.stringify(rec), updatedAt: rec.updatedAt, deleted: false });
+  await seed(routine('pill', { title: '食鎂', cadence: 'daily', order: 0, completions: { '2026-12-03': created } }));
+  await seed(routine('gym', { title: '健身', cadence: 'weekly', weekdays: [2, 4], order: 1 }));
+  await seed(routine('tidy', { title: '整理 AI 筆記', cadence: 'weekends', order: 2, space: 'ai' }));
+  await meta.doc('routine-gone').set({ json: JSON.stringify(routine('gone', { title: 'Deleted', cadence: 'daily' })), updatedAt: created, deleted: true });
+  await meta.doc('pinned').set({ json: '[]', updatedAt: created, deleted: false });
+
+  // 2026-12-04 is a Friday.
+  const day = '2026-12-04';
+  const all = await api(reader, 'list_routines', { date: day });
+  assert.deepEqual(all.routines.map((r: { id: string }) => r.id), ['pill', 'gym', 'tidy']);
+  const pill = all.routines[0];
+  assert.equal(pill.schedule, 'Every day');
+  assert.equal(pill.due, true);
+  assert.equal(pill.done, false);
+  assert.equal(pill.streak, 1);
+  assert.deepEqual(pill.last_7_days.slice(-2), [{ date: '2026-12-03', state: 'done' }, { date: day, state: 'today-open' }]);
+  assert.equal(all.routines[1].schedule, 'Every Tue, Thu');
+  assert.equal(all.routines[1].due, false);
+  assert.equal(all.routines[2].space, 'ai');
+  assert.deepEqual((await api(reader, 'list_routines', { date: day, due_only: true })).routines.map((r: { id: string }) => r.id), ['pill']);
+  assert.deepEqual((await api(reader, 'list_routines', { date: day, space: 'ai' })).routines.map((r: { id: string }) => r.id), ['tidy']);
+  assert.match(all.url, /\/routines$/);
+
+  // Checking off writes the record the app syncs, with a newer timestamp; repeats and retries change nothing.
+  await api(reader, 'complete_routine', { ...write(), routine_id: 'pill', date: day }, 403);
+  await api(writer, 'complete_routine', { ...write(), routine_id: 'missing', date: day }, 404);
+  await api(writer, 'complete_routine', { ...write(), routine_id: 'gone', date: day }, 404);
+  const retry = write();
+  const done = await api(writer, 'complete_routine', { ...retry, routine_id: 'pill', date: day });
+  assert.equal(done.changed, true);
+  assert.equal(done.action, 'complete_routine');
+  assert.equal(done.routine.done, true);
+  assert.equal(done.routine.streak, 2);
+  assert.equal('note_id' in done, false);
+  const stored = (await meta.doc('routine-pill').get()).data()!;
+  const rec = JSON.parse(stored.json);
+  assert.ok(stored.updatedAt > created);
+  assert.equal(rec.updatedAt, stored.updatedAt);
+  assert.deepEqual(Object.keys(rec.completions).sort(), ['2026-12-03', day]);
+  assert.equal((await api(writer, 'complete_routine', { ...retry, routine_id: 'pill', date: day })).id, done.id);
+  await api(writer, 'complete_routine', { ...retry, routine_id: 'gym', date: day }, 409);
+  assert.equal((await api(writer, 'complete_routine', { ...write(), routine_id: 'pill', date: day })).changed, false);
+
+  // A weekend routine counts once per weekend.
+  await api(writer, 'complete_routine', { ...write(), routine_id: 'tidy', date: '2026-12-05' });
+  assert.equal((await api(reader, 'list_routines', { date: '2026-12-06', space: 'ai' })).routines[0].done, true);
+
+  // History and undo.
+  const history = (await api(reader, 'list_changes', {})).changes;
+  assert.equal(history[1].id, done.id);
+  assert.equal(history[1].has_previous_version, false);
+  assert.match(history[1].url, /\/routines$/);
+  assert.deepEqual((await api(reader, 'get_change', { change_id: done.id })).before, { title: '食鎂', done_dates: ['2026-12-03'] });
+  const undo = await api(writer, 'undo_change', { ...write(), change_id: done.id });
+  assert.equal(undo.undone_change_id, done.id);
+  assert.equal((await api(reader, 'list_routines', { date: day })).routines[0].done, false);
+  await api(writer, 'undo_change', { ...write(), change_id: done.id }, 409);
+  await manage(user.idToken, '/changes/' + undo.id + '/undo', write());
+  assert.equal((await api(reader, 'list_routines', { date: day })).routines[0].done, true);
+  const cleared = await api(writer, 'complete_routine', { ...write(), routine_id: 'pill', date: day, done: false });
+  assert.equal(cleared.routine.done, false);
+
+  // Readers see the routine tools; complete_routine is for writers.
+  const viaReader = await connectMcp(reader);
+  const names = (await viaReader.listTools()).tools.map((t) => t.name);
+  assert.ok(names.includes('list_routines'));
+  assert.ok(!names.includes('complete_routine'));
+  await viaReader.close();
+});
+
+test('list_tasks looks past recent notes that have no tasks', { skip: !emulators }, async () => {
+  const user = await account();
+  const writer = (await manage(user.idToken, '/connections', { name: 'Claude', scope: 'write' }, 201)).token;
+  const note = await api(writer, 'create_note', { ...write(), title: 'Older note', text: '- [ ] 交電費', space: 'me' });
+  const objects = db.collection('users').doc(user.localId).collection('objects');
+  const batch = db.batch();
+  const start = Date.now() + 1000;
+  for (let i = 0; i < 90; i++) {
+    const id = 'plain-' + i;
+    const updatedAt = start + i;
+    const obj = { id, typeId: 'page', title: 'Plain ' + i, icon: null, cover: null, props: {}, content: { type: 'doc', content: [{ type: 'paragraph' }] }, tags: [], createdAt: updatedAt, updatedAt, dailyDate: null, deletedAt: null };
+    batch.set(objects.doc(id), { json: JSON.stringify(obj), updatedAt, deleted: false });
+  }
+  await batch.commit();
+  const page = await api(writer, 'list_tasks', {});
+  assert.deepEqual(page.tasks.map((t: { text: string; note_id: string }) => [t.text, t.note_id]), [['交電費', note.note_id]]);
+  assert.equal(page.next_cursor, null);
+});

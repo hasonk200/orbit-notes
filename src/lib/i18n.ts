@@ -289,6 +289,7 @@ export const zhHant: Record<string, string> = {
   "Edited note": "編輯筆記",
   "Added task": "新增待辦",
   "Updated task": "更新待辦",
+  "Updated routine": "更新例行任務",
   "Moved note to Trash": "將筆記移到垃圾桶",
   "Restored note": "還原筆記",
   "Undid change": "撤銷修改",

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { askConfirm } from './ConfirmDialog';
-import { Bot, Check, Copy, Eye, FilePlus2, KeyRound, ListPlus, ListTodo, Pencil, Plug, RotateCcw, TextCursorInput, Trash2, Undo2, Unplug, X } from 'lucide-react';
+import { Bot, Check, Copy, Eye, FilePlus2, KeyRound, ListPlus, ListTodo, Pencil, Plug, Repeat, RotateCcw, TextCursorInput, Trash2, Undo2, Unplug, X } from 'lucide-react';
 import { relativeTime, shortDate, toISODate } from '../lib/dates';
 import { uid } from '../lib/uid';
 import { useT } from '../store/uiStore';
@@ -22,13 +22,13 @@ type ChangeDetail = Change & { before: { title: string; text: string; next_offse
 
 const actions = {
   create_note: 'Created note', append_daily_note: 'Appended to daily note', append_to_note: 'Appended to note',
-  update_note: 'Edited note', add_task: 'Added task', update_task: 'Updated task',
+  update_note: 'Edited note', add_task: 'Added task', update_task: 'Updated task', complete_routine: 'Updated routine',
   trash_note: 'Moved note to Trash', restore_note: 'Restored note', undo_change: 'Undid change',
 } as const;
 
 const actionIcon: Record<keyof typeof actions, React.ReactNode> = {
   create_note: <FilePlus2 size={16} />, append_daily_note: <TextCursorInput size={16} />, append_to_note: <TextCursorInput size={16} />,
-  update_note: <Pencil size={16} />, add_task: <ListPlus size={16} />, update_task: <ListTodo size={16} />,
+  update_note: <Pencil size={16} />, add_task: <ListPlus size={16} />, update_task: <ListTodo size={16} />, complete_routine: <Repeat size={16} />,
   trash_note: <Trash2 size={16} />, restore_note: <RotateCcw size={16} />, undo_change: <Undo2 size={16} />,
 };
 

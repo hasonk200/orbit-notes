@@ -280,6 +280,7 @@ export const zhHans: Record<string, string> = {
   "Edited note": "编辑笔记",
   "Added task": "添加待办",
   "Updated task": "更新待办",
+  "Updated routine": "更新例行任务",
   "Moved note to Trash": "将笔记移到垃圾桶",
   "Restored note": "还原笔记",
   "Undid change": "撤销修改",
