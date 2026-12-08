@@ -14,7 +14,7 @@ const syncNow = async () => (await import('../sync/engine')).syncNow();
 const signInWithGoogle = async () => (await import('../sync/firebase')).signInWithGoogle();
 const signInWithFirebasePopup = async () => (await import('../sync/firebase')).signInWithFirebasePopup();
 const signOutOfCloud = async () => (await import('../sync/firebase')).signOutOfCloud();
-import { isTauri } from '../lib/native';
+import { isCapacitor, isNativeApp, isTauri } from '../lib/native';
 import { resolveObjectConflict } from '../db/indexers';
 import { displayTitle, useData } from '../store/dataStore';
 import { objPath, useOpen } from '../store/pane';
@@ -56,7 +56,7 @@ export function SyncIndicator() {
 /** Settings section. */
 export function CloudSyncSettings() {
   const tr = useT();
-  const { status, user, error, lastSyncAt, skipped } = useSync();
+  const { status, user, error, lastSyncAt, skipped, signInPending, signInError } = useSync();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -101,7 +101,8 @@ export function CloudSyncSettings() {
             <button type="button" className="btn primary" disabled={busy} onClick={() => run(signInWithGoogle)}>
               <LogIn size={15} /> {tr('Sign in with Google')}
             </button>
-            {!isTauri() && googleDirectAvailable && (
+            {/* Firebase's popup and redirect can't work inside the desktop or phone app. */}
+            {!isNativeApp() && googleDirectAvailable && (
               <button type="button" className="btn-ghost" disabled={busy} onClick={() => run(signInWithFirebasePopup)} title={tr('Firebase\'s own popup. Use this if the main button doesn\'t work.')}>
                 {tr('Other sign-in method')}
               </button>
@@ -110,6 +111,10 @@ export function CloudSyncSettings() {
           {busy && isTauri() && (
             <p className="muted small">{tr('Finish signing in using your browser, then return to Orbit.')}</p>
           )}
+          {signInPending && isCapacitor() && !signInError && (
+            <p className="muted small">{tr('Finish signing in in your phone’s browser, then tap Open the Orbit app.')}</p>
+          )}
+          {signInError && <div className="banner warn">{tr(signInError)}</div>}
         </>
       ) : (
         <>

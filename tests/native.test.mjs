@@ -8,6 +8,9 @@ import {
   isTauri,
   openExternalUrl,
   openLocalFile,
+  androidAuthReturnUrl,
+  parseAndroidAuthCallback,
+  parseAndroidAuthParams,
   parseDesktopAuthParams,
   suggestCopyPath,
 } from '../src/lib/native.ts';
@@ -41,4 +44,25 @@ test('fileNameFromPath, suggestCopyPath, and ensureMarkdownExt handle Windows/Un
   assert.equal(suggestCopyPath('C:\\Docs\\notes.markdown'), 'C:\\Docs\\notes-copy.markdown');
   assert.equal(ensureMarkdownExt('C:\\Docs\\draft'), 'C:\\Docs\\draft.md');
   assert.equal(ensureMarkdownExt('C:\\Docs\\draft.md'), 'C:\\Docs\\draft.md');
+});
+
+test('Android sign-in: page params, return link and callback parsing round-trip', () => {
+  const state = '0123456789abcdef0123456789abcdef';
+  assert.deepEqual(parseAndroidAuthParams(`?app=android&state=${state}`), { state });
+  assert.equal(parseAndroidAuthParams(`?state=${state}`), null);
+  assert.equal(parseAndroidAuthParams('?app=android&state=nothex!'), null);
+  // A desktop link is not an Android link and vice versa.
+  assert.equal(parseDesktopAuthParams(`?app=android&state=${state}`), null);
+
+  const token = 'ya29.a0Af_b-c/d+e=';
+  const link = androidAuthReturnUrl(state, token);
+  assert.match(link, /^intent:\/\/auth\?/);
+  assert.match(link, /#Intent;scheme=io\.github\.hasonk200\.orbit;package=io\.github\.hasonk200\.orbit;end$/);
+
+  // What the app receives once Android turns the intent link into an app link.
+  const received = `io.github.hasonk200.orbit://auth?${link.slice('intent://auth?'.length, link.indexOf('#Intent'))}`;
+  assert.deepEqual(parseAndroidAuthCallback(received), { state, accessToken: token });
+  assert.equal(parseAndroidAuthCallback(`https://evil.example/auth?state=${state}&access_token=x`), null);
+  assert.equal(parseAndroidAuthCallback(`io.github.hasonk200.orbit://other?state=${state}&access_token=x`), null);
+  assert.equal(parseAndroidAuthCallback(`io.github.hasonk200.orbit://auth?state=${state}`), null);
 });

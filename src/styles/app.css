@@ -92,6 +92,7 @@ h4 {
   background: var(--surface);
   font-weight: 500;
   white-space: nowrap;
+  text-decoration: none; /* also used on links, e.g. "Open the Orbit app" */
   transition: background 0.12s, border-color 0.12s;
 }
 .btn:hover:not(:disabled) {

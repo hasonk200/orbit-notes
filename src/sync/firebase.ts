@@ -1,7 +1,8 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithCredential, signInWithPopup, signInWithRedirect, signOut, type Auth } from 'firebase/auth';
 import { initializeFirestore, type Firestore } from 'firebase/firestore';
-import { desktopGoogleSignIn, isCapacitor, isTauri, WEB_APP_URL } from '../lib/native';
+import { desktopGoogleSignIn, isCapacitor, isTauri, startAndroidGoogleSignIn, takeAndroidAuthToken, WEB_APP_URL } from '../lib/native';
+import { useSync } from './state';
 
 import { firebaseConfig as config, firebaseConfigured, googleClientId, googleDirectAvailable } from './config';
 export { firebaseConfigured, googleDirectAvailable };
@@ -59,17 +60,37 @@ export async function requestGoogleAccessToken(): Promise<string> {
   });
 }
 
-/** Main sign-in: Google's account window, system browser loopback on desktop, or redirect on mobile. */
+/** Finish a sign-in with a Google access token obtained elsewhere (desktop loopback, Android app link). */
+export async function signInWithAccessToken(accessToken: string) {
+  await signInWithCredential(fb().auth, GoogleAuthProvider.credential(null, accessToken));
+}
+
+/** Android app: the browser came back with a token through the app link (see startAndroidGoogleSignIn). */
+export async function finishAndroidSignIn(url: string) {
+  const accessToken = takeAndroidAuthToken(url);
+  if (!accessToken) {
+    useSync.setState({ signInPending: false, signInError: 'This sign-in link has expired. Tap Sign in with Google again.' });
+    return;
+  }
+  try {
+    await signInWithAccessToken(accessToken);
+    useSync.setState({ signInPending: false, signInError: null });
+  } catch (err: any) {
+    useSync.setState({ signInPending: false, signInError: err?.message ?? String(err) });
+  }
+}
+
+/** Main sign-in: Google's account window, the system browser on desktop and in the Android app. */
 export async function signInWithGoogle() {
   if (isTauri()) {
-    const accessToken = await desktopGoogleSignIn(DESKTOP_AUTH_ORIGIN);
-    await signInWithCredential(fb().auth, GoogleAuthProvider.credential(null, accessToken));
+    await signInWithAccessToken(await desktopGoogleSignIn(DESKTOP_AUTH_ORIGIN));
     return;
   }
   if (isCapacitor()) {
-    const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: 'select_account' });
-    await signInWithRedirect(fb().auth, provider);
+    // Firebase's redirect sign-in can't return to the app (it ends on https://localhost in the browser),
+    // so the phone's browser signs in on Orbit's website and hands the token back through an app link.
+    useSync.setState({ signInPending: true, signInError: null });
+    startAndroidGoogleSignIn(WEB_APP_URL);
     return;
   }
   if (!googleClientId) return signInWithFirebasePopup();
