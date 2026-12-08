@@ -125,15 +125,16 @@ jobs:
 
       - name: Stage APK artifact
         run: |
+          VERSION=$(node -p "require('./package.json').version")
           mkdir -p dist-mobile
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist-mobile/Orbit-android-debug.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist-mobile/Orbit_${VERSION}_android-debug.apk"
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: orbit-android-apk
           if-no-files-found: error
-          path: dist-mobile/Orbit-android-debug.apk
+          path: dist-mobile/*.apk
 
   release:
     name: Publish GitHub Release
