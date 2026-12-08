@@ -16,7 +16,27 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Google's native sign-in only accepts an APK signed with the key whose SHA-1 is registered in
+    // Firebase. CI restores that key from a secret and names the file here, so the build never falls
+    // back to a one-off key it generates itself. Local builds keep Android's default debug key.
+    signingConfigs {
+        debug {
+            def orbitKeystore = System.getenv('ORBIT_SIGNING_KEYSTORE')
+            if (orbitKeystore) {
+                if (!file(orbitKeystore).exists()) {
+                    throw new GradleException("ORBIT_SIGNING_KEYSTORE points to a missing file: ${orbitKeystore}")
+                }
+                storeFile file(orbitKeystore)
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
+        }
+    }
     buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
