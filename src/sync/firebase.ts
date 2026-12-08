@@ -81,6 +81,7 @@ export async function finishAndroidSignIn(url: string) {
 }
 
 let nativeGoogleReady: Promise<void> | null = null;
+const isCancelled = (err: any) => err?.code === 'USER_CANCELLED' || /cancel/i.test(err?.message ?? '');
 
 /**
  * Phone app: Android's own Google account sheet (Credential Manager), no browser involved.
@@ -97,14 +98,22 @@ export async function signInWithNativeGoogle() {
     nativeGoogleReady = null;
     throw err;
   });
-  await nativeGoogleReady;
   useSync.setState({ signInPending: false, signInError: null });
   let idToken: string | null = null;
   try {
-    const res = await SocialLogin.login({ provider: 'google', options: { style: 'standard' } });
+    await nativeGoogleReady;
+    let res;
+    try {
+      // The account sheet that slides up from the bottom, like other Android apps.
+      res = await SocialLogin.login({ provider: 'google', options: { style: 'bottom', filterByAuthorizedAccounts: false, autoSelectEnabled: false } });
+    } catch (err) {
+      if (isCancelled(err)) throw err;
+      // No account the sheet can offer (or it is unavailable): Google's full account chooser instead.
+      res = await SocialLogin.login({ provider: 'google', options: { style: 'standard' } });
+    }
     idToken = (res.result as { idToken?: string | null }).idToken ?? null;
   } catch (err: any) {
-    if (err?.code === 'USER_CANCELLED' || /cancel/i.test(err?.message ?? '')) {
+    if (isCancelled(err)) {
       throw Object.assign(new Error('Sign-in was cancelled.'), { code: 'auth/popup-closed-by-user' });
     }
     throw Object.assign(new Error(err?.message ?? String(err)), { code: 'orbit/native-google-failed' });
