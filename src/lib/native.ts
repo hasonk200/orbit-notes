@@ -108,6 +108,79 @@ export function parseDesktopAuthParams(search: string): { port: number; state: s
   return { port, state };
 }
 
+/** The Android app's own link scheme: the sign-in page sends Google's token back to the app through it. */
+export const ANDROID_AUTH_SCHEME = 'io.github.hasonk200.orbit';
+const ANDROID_PACKAGE = 'io.github.hasonk200.orbit';
+const ANDROID_AUTH_STATE_KEY = 'orbit.androidAuthState';
+
+/** Validate the CSRF state parameter for /desktop-auth?app=android. */
+export function parseAndroidAuthParams(search: string): { state: string } | null {
+  const params = new URLSearchParams(search);
+  if (params.get('app') !== 'android') return null;
+  const state = params.get('state') ?? '';
+  if (!/^[a-f0-9]{16,128}$/i.test(state)) return null;
+  return { state };
+}
+
+/**
+ * Link that hands the Google token back to the Android app. The intent:// form names the app's package,
+ * so Chrome delivers it only to Orbit, never to another app that claims the same scheme.
+ */
+export function androidAuthReturnUrl(state: string, accessToken: string): string {
+  const query = `state=${encodeURIComponent(state)}&access_token=${encodeURIComponent(accessToken)}`;
+  return `intent://auth?${query}#Intent;scheme=${ANDROID_AUTH_SCHEME};package=${ANDROID_PACKAGE};end`;
+}
+
+/** Read the app link the sign-in page opened (io.github.hasonk200.orbit://auth?state=…&access_token=…). */
+export function parseAndroidAuthCallback(url: string): { state: string; accessToken: string } | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== `${ANDROID_AUTH_SCHEME}:`) return null;
+  // Depending on the URL parser, "auth" is the host or the start of the path.
+  if (parsed.host !== 'auth' && parsed.pathname.replace(/^[/]+/, '') !== 'auth') return null;
+  const state = parsed.searchParams.get('state') ?? '';
+  const accessToken = parsed.searchParams.get('access_token') ?? '';
+  if (!/^[a-f0-9]{16,128}$/i.test(state) || !accessToken) return null;
+  return { state, accessToken };
+}
+
+function randomHex(bytes: number): string {
+  const buf = new Uint8Array(bytes);
+  crypto.getRandomValues(buf);
+  return [...buf].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Android app sign-in, step 1: open Orbit's sign-in page in the phone's browser (Google refuses to sign in
+ * inside an app's WebView). The page sends the token back through androidAuthReturnUrl.
+ */
+export function startAndroidGoogleSignIn(webAppUrl: string): void {
+  const state = randomHex(16);
+  // Kept in localStorage: Android may close the app while the browser is open.
+  localStorage.setItem(ANDROID_AUTH_STATE_KEY, JSON.stringify({ state, at: Date.now() }));
+  // Capacitor hands any address outside the app to the phone's default browser.
+  window.location.assign(`${webAppUrl}/desktop-auth?app=android&state=${state}`);
+}
+
+/** Android app sign-in, step 2: accept the returned token only for the sign-in this app started (30 min). */
+export function takeAndroidAuthToken(url: string): string | null {
+  const callback = parseAndroidAuthCallback(url);
+  if (!callback) return null;
+  let saved: { state?: string; at?: number } | null = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(ANDROID_AUTH_STATE_KEY) ?? 'null');
+  } catch {
+    saved = null;
+  }
+  if (!saved?.state || saved.state !== callback.state || Date.now() - (saved.at ?? 0) > 30 * 60_000) return null;
+  localStorage.removeItem(ANDROID_AUTH_STATE_KEY);
+  return callback.accessToken;
+}
+
 /** Open a local file:// URI using the host OS when running inside the Tauri desktop app. */
 export async function openLocalFile(url: string): Promise<boolean> {
   if (!isTauri() || !/^file:/i.test(url)) return false;
@@ -147,6 +220,15 @@ export async function openExternalUrl(url: string): Promise<boolean> {
   return false;
 }
 
+/** Hand an app link to the sign-in code, loading Firebase only when the link is a sign-in callback. */
+const handledAuthLinks = new Set<string>();
+function finishAndroidSignIn(url: string): void {
+  // A cold start can report the same link twice (launch URL and app-link event).
+  if (!parseAndroidAuthCallback(url) || handledAuthLinks.has(url)) return;
+  handledAuthLinks.add(url);
+  void import('../sync/firebase').then((m) => m.finishAndroidSignIn(url));
+}
+
 let initialized = false;
 
 /** Wire native shell hooks (Android back button, external link opening in Tauri). */
@@ -158,12 +240,16 @@ export function initNative(): void {
     // The Android WebView draws edge to edge, under the status bar: app.css pads for it (see .capacitor-app).
     document.documentElement.classList.add('capacitor-app');
     void import('@capacitor/app')
-      .then(({ App }) =>
+      .then(({ App }) => {
+        const ignore = () => undefined;
         App.addListener('backButton', ({ canGoBack }) => {
           if (canGoBack && window.history.length > 1) window.history.back();
           else void App.minimizeApp();
-        }),
-      )
+        }).catch(ignore);
+        // Google sign-in finished in the browser and came back with a token (see startAndroidGoogleSignIn).
+        App.addListener('appUrlOpen', ({ url }) => finishAndroidSignIn(url)).catch(ignore);
+        App.getLaunchUrl().then((launch) => launch?.url && finishAndroidSignIn(launch.url)).catch(ignore);
+      })
       .catch(() => undefined);
   }
 

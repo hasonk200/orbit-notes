@@ -10,6 +10,10 @@ export interface SyncState {
   error: string | null;
   lastSyncAt: number | null;
   skipped: string[]; // keys that could not be uploaded (e.g. images over the size limit)
+  /** Android app: sign-in continues in the phone's browser. */
+  signInPending: boolean;
+  /** A sign-in that finished outside the Settings button (Android app link) and failed. */
+  signInError: string | null;
 }
 
 export const useSync = create<SyncState>(() => ({
@@ -18,4 +22,6 @@ export const useSync = create<SyncState>(() => ({
   error: null,
   lastSyncAt: null,
   skipped: [],
+  signInPending: false,
+  signInError: null,
 }));
