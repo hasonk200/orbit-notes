@@ -600,6 +600,8 @@ export const zhHans: Record<string, string> = {
   "Open the Orbit app": "返回 Orbit App",
   "Finish signing in in your phone’s browser, then tap Open the Orbit app.": "请在手机浏览器完成 Google 登录，再按“返回 Orbit App”。",
   "This sign-in link has expired. Tap Sign in with Google again.": "这个登录链接已失效，请再按一次“使用 Google 登录”。",
+  "Google sign-in on this phone didn’t work ({reason}). You can sign in through the browser instead.": "这部手机的 Google 登录未能完成（{reason}）。你可以改用浏览器登录。",
+  "Sign in through the browser": "改用浏览器登录",
   "Cloud sync": "云端同步",
   "Firebase isn’t configured. Copy .env.example to .env.local, fill in your Firebase web config and restart the dev server.": "尚未设置 Firebase。请复制 .env.example 至 .env.local，填写 Firebase 网页设置后重新启动开发服务器。",
   "Sign in to sync notes, types, collections, pins and images across devices. Your data also stays in this browser for offline use.": "登录后可跨设备同步笔记、类型、收藏夹、钉选项目及图片。数据也会保存在此浏览器，供脱机使用。",

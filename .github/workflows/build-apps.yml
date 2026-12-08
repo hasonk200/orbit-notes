@@ -100,6 +100,22 @@ jobs:
       - name: Sync Capacitor Android
         run: npx cap sync android
 
+      # Google's native sign-in only answers an app signed with the key registered in Firebase (its SHA-1),
+      # and Android only installs an update signed with the same key. The key is stored as a repository
+      # secret (base64 of a keystore with Android's standard debug alias and passwords), so Gradle's
+      # default debug signing picks it up and every build is signed the same way.
+      - name: Use Orbit's fixed signing key
+        env:
+          ANDROID_SIGNING_KEYSTORE: ${{ secrets.ANDROID_SIGNING_KEYSTORE }}
+        run: |
+          if [ -z "$ANDROID_SIGNING_KEYSTORE" ]; then
+            echo "::warning::ANDROID_SIGNING_KEYSTORE is not set: this APK gets a one-off signing key, so Google sign-in on the phone falls back to the browser and the APK may not install over an earlier one."
+            exit 0
+          fi
+          mkdir -p ~/.android
+          echo "$ANDROID_SIGNING_KEYSTORE" | base64 -d > ~/.android/debug.keystore
+          keytool -list -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey | grep -E 'SHA1:|SHA256:'
+
       - name: Build Android debug APK
         run: |
           cd android

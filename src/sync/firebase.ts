@@ -80,17 +80,53 @@ export async function finishAndroidSignIn(url: string) {
   }
 }
 
-/** Main sign-in: Google's account window, the system browser on desktop and in the Android app. */
+let nativeGoogleReady: Promise<void> | null = null;
+
+/**
+ * Phone app: Android's own Google account sheet (Credential Manager), no browser involved.
+ * Google only answers an app whose signing key (SHA-1) is registered for the Firebase project;
+ * if it refuses, Settings offers signInThroughBrowser instead.
+ */
+export async function signInWithNativeGoogle() {
+  if (!googleClientId) throw new Error('Google sign-in is not configured for this build.');
+  const { SocialLogin } = await import('@capgo/capacitor-social-login');
+  nativeGoogleReady ??= SocialLogin.initialize({
+    // The web client ID: Google issues the ID token for it, and Firebase accepts tokens for its project's clients.
+    google: { webClientId: googleClientId, skipAuthOnlyAuthorizationAfterSignIn: true },
+  }).catch((err) => {
+    nativeGoogleReady = null;
+    throw err;
+  });
+  await nativeGoogleReady;
+  useSync.setState({ signInPending: false, signInError: null });
+  let idToken: string | null = null;
+  try {
+    const res = await SocialLogin.login({ provider: 'google', options: { style: 'standard' } });
+    idToken = (res.result as { idToken?: string | null }).idToken ?? null;
+  } catch (err: any) {
+    if (err?.code === 'USER_CANCELLED' || /cancel/i.test(err?.message ?? '')) {
+      throw Object.assign(new Error('Sign-in was cancelled.'), { code: 'auth/popup-closed-by-user' });
+    }
+    throw Object.assign(new Error(err?.message ?? String(err)), { code: 'orbit/native-google-failed' });
+  }
+  if (!idToken) throw Object.assign(new Error('Google did not return a sign-in token.'), { code: 'orbit/native-google-failed' });
+  await signInWithCredential(fb().auth, GoogleAuthProvider.credential(idToken));
+}
+
+/** Phone app fallback: sign in on Orbit's website in the phone's browser, which returns through an app link. */
+export async function signInThroughBrowser() {
+  useSync.setState({ signInPending: true, signInError: null });
+  startAndroidGoogleSignIn(WEB_APP_URL);
+}
+
+/** Main sign-in: Google's account window, the system browser on desktop, Android's account sheet in the phone app. */
 export async function signInWithGoogle() {
   if (isTauri()) {
     await signInWithAccessToken(await desktopGoogleSignIn(DESKTOP_AUTH_ORIGIN));
     return;
   }
   if (isCapacitor()) {
-    // Firebase's redirect sign-in can't return to the app (it ends on https://localhost in the browser),
-    // so the phone's browser signs in on Orbit's website and hands the token back through an app link.
-    useSync.setState({ signInPending: true, signInError: null });
-    startAndroidGoogleSignIn(WEB_APP_URL);
+    await signInWithNativeGoogle();
     return;
   }
   if (!googleClientId) return signInWithFirebasePopup();
@@ -115,4 +151,6 @@ export async function signInWithFirebasePopup() {
 
 export async function signOutOfCloud() {
   await signOut(fb().auth);
+  // Forget the phone's choice too, so the next sign-in can pick another account.
+  if (isCapacitor()) await import('@capgo/capacitor-social-login').then(({ SocialLogin }) => SocialLogin.logout({ provider: 'google' })).catch(() => undefined);
 }

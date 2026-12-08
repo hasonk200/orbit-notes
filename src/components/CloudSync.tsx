@@ -13,6 +13,7 @@ import { googleDirectAvailable } from '../sync/config';
 const syncNow = async () => (await import('../sync/engine')).syncNow();
 const signInWithGoogle = async () => (await import('../sync/firebase')).signInWithGoogle();
 const signInWithFirebasePopup = async () => (await import('../sync/firebase')).signInWithFirebasePopup();
+const signInThroughBrowser = async () => (await import('../sync/firebase')).signInThroughBrowser();
 const signOutOfCloud = async () => (await import('../sync/firebase')).signOutOfCloud();
 import { isCapacitor, isNativeApp, isTauri } from '../lib/native';
 import { resolveObjectConflict } from '../db/indexers';
@@ -59,6 +60,8 @@ export function CloudSyncSettings() {
   const { status, user, error, lastSyncAt, skipped, signInPending, signInError } = useSync();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // Phone app: Android's own Google sign-in failed, so offer the browser route.
+  const [nativeFailed, setNativeFailed] = useState(false);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -68,6 +71,11 @@ export function CloudSyncSettings() {
     } catch (e: any) {
       const code = e?.code as string | undefined;
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
+      if (code === 'orbit/native-google-failed') {
+        setNativeFailed(true);
+        setMsg(tr('Google sign-in on this phone didn’t work ({reason}). You can sign in through the browser instead.', { reason: e?.message ?? '' }));
+        return;
+      }
       if (code === 'popup_failed_to_open') {
         setMsg(tr('The browser blocked the sign-in window. Allow pop-ups for this site and try again.'));
         return;
@@ -101,6 +109,11 @@ export function CloudSyncSettings() {
             <button type="button" className="btn primary" disabled={busy} onClick={() => run(signInWithGoogle)}>
               <LogIn size={15} /> {tr('Sign in with Google')}
             </button>
+            {isCapacitor() && nativeFailed && (
+              <button type="button" className="btn" disabled={busy} onClick={() => run(signInThroughBrowser)}>
+                {tr('Sign in through the browser')}
+              </button>
+            )}
             {/* Firebase's popup and redirect can't work inside the desktop or phone app. */}
             {!isNativeApp() && googleDirectAvailable && (
               <button type="button" className="btn-ghost" disabled={busy} onClick={() => run(signInWithFirebasePopup)} title={tr('Firebase\'s own popup. Use this if the main button doesn\'t work.')}>

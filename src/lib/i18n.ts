@@ -609,6 +609,8 @@ export const zhHant: Record<string, string> = {
   "Open the Orbit app": "返回 Orbit App",
   "Finish signing in in your phone’s browser, then tap Open the Orbit app.": "請在手機瀏覽器完成 Google 登入，再按「返回 Orbit App」。",
   "This sign-in link has expired. Tap Sign in with Google again.": "這個登入連結已失效，請再按一次「使用 Google 登入」。",
+  "Google sign-in on this phone didn’t work ({reason}). You can sign in through the browser instead.": "這部手機的 Google 登入未能完成（{reason}）。你可以改用瀏覽器登入。",
+  "Sign in through the browser": "改用瀏覽器登入",
   "Cloud sync": "雲端同步",
   "Firebase isn’t configured. Copy .env.example to .env.local, fill in your Firebase web config and restart the dev server.": "尚未設定 Firebase。請複製 .env.example 至 .env.local，填寫 Firebase 網頁設定後重新啟動開發伺服器。",
   "Sign in to sync notes, types, collections, pins and images across devices. Your data also stays in this browser for offline use.": "登入後可跨裝置同步筆記、類型、收藏夾、釘選項目及圖片。資料也會保存在此瀏覽器，供離線使用。",
