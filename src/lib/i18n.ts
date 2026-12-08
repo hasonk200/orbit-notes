@@ -611,6 +611,7 @@ export const zhHant: Record<string, string> = {
   "This sign-in link has expired. Tap Sign in with Google again.": "這個登入連結已失效，請再按一次「使用 Google 登入」。",
   "Google sign-in on this phone didn’t work ({reason}). You can sign in through the browser instead.": "這部手機的 Google 登入未能完成（{reason}）。你可以改用瀏覽器登入。",
   "Sign in through the browser": "改用瀏覽器登入",
+  "Google doesn’t accept this app yet. Check that the app’s SHA-1 is registered in Firebase (Project settings → Your apps → Android), and that the Google sign-in consent screen is published or lists your account as a test user. Changes can take a few minutes. You can sign in through the browser meanwhile.": "Google 暫時還不認得這個 App。請確認：① Firebase 已登記這個 App 的 SHA-1（專案設定 → 你的應用程式 → Android）；② Google 登入的同意畫面已發佈，或已把你的帳戶加入測試使用者。設定改完可能要等幾分鐘才生效。期間可以先改用瀏覽器登入。",
   "Cloud sync": "雲端同步",
   "Firebase isn’t configured. Copy .env.example to .env.local, fill in your Firebase web config and restart the dev server.": "尚未設定 Firebase。請複製 .env.example 至 .env.local，填寫 Firebase 網頁設定後重新啟動開發伺服器。",
   "Sign in to sync notes, types, collections, pins and images across devices. Your data also stays in this browser for offline use.": "登入後可跨裝置同步筆記、類型、收藏夾、釘選項目及圖片。資料也會保存在此瀏覽器，供離線使用。",

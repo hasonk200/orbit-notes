@@ -602,6 +602,7 @@ export const zhHans: Record<string, string> = {
   "This sign-in link has expired. Tap Sign in with Google again.": "这个登录链接已失效，请再按一次“使用 Google 登录”。",
   "Google sign-in on this phone didn’t work ({reason}). You can sign in through the browser instead.": "这部手机的 Google 登录未能完成（{reason}）。你可以改用浏览器登录。",
   "Sign in through the browser": "改用浏览器登录",
+  "Google doesn’t accept this app yet. Check that the app’s SHA-1 is registered in Firebase (Project settings → Your apps → Android), and that the Google sign-in consent screen is published or lists your account as a test user. Changes can take a few minutes. You can sign in through the browser meanwhile.": "Google 暂时还不认得这个 App。请确认：① Firebase 已登记这个 App 的 SHA-1（项目设置 → 你的应用程序 → Android）；② Google 登录的同意画面已发布，或已把你的账户加入测试用户。设置改完可能要等几分钟才生效。期间可以先改用浏览器登录。",
   "Cloud sync": "云端同步",
   "Firebase isn’t configured. Copy .env.example to .env.local, fill in your Firebase web config and restart the dev server.": "尚未设置 Firebase。请复制 .env.example 至 .env.local，填写 Firebase 网页设置后重新启动开发服务器。",
   "Sign in to sync notes, types, collections, pins and images across devices. Your data also stays in this browser for offline use.": "登录后可跨设备同步笔记、类型、收藏夹、钉选项目及图片。数据也会保存在此浏览器，供脱机使用。",

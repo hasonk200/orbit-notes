@@ -73,7 +73,11 @@ export function CloudSyncSettings() {
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
       if (code === 'orbit/native-google-failed') {
         setNativeFailed(true);
-        setMsg(tr('Google sign-in on this phone didn’t work ({reason}). You can sign in through the browser instead.', { reason: e?.message ?? '' }));
+        const reason = String(e?.message ?? '');
+        // Google refusing the app itself: its signing key or the OAuth consent screen isn't set up for it.
+        if (/\[16\]|reauth failed|\[284\d\d\]|Developer console|\b10:/i.test(reason))
+          setMsg(tr('Google doesn’t accept this app yet. Check that the app’s SHA-1 is registered in Firebase (Project settings → Your apps → Android), and that the Google sign-in consent screen is published or lists your account as a test user. Changes can take a few minutes. You can sign in through the browser meanwhile.'));
+        else setMsg(tr('Google sign-in on this phone didn’t work ({reason}). You can sign in through the browser instead.', { reason }));
         return;
       }
       if (code === 'popup_failed_to_open') {
