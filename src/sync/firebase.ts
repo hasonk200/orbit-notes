@@ -102,15 +102,10 @@ export async function signInWithNativeGoogle() {
   let idToken: string | null = null;
   try {
     await nativeGoogleReady;
-    let res;
-    try {
-      // The account sheet that slides up from the bottom, like other Android apps.
-      res = await SocialLogin.login({ provider: 'google', options: { style: 'bottom', filterByAuthorizedAccounts: false, autoSelectEnabled: false } });
-    } catch (err) {
-      if (isCancelled(err)) throw err;
-      // No account the sheet can offer (or it is unavailable): Google's full account chooser instead.
-      res = await SocialLogin.login({ provider: 'google', options: { style: 'standard' } });
-    }
+    // The account sheet that slides up from the bottom, like other Android apps. The plugin itself
+    // switches to Google's full account chooser when the sheet has no account to offer, and retries
+    // once after a stale-credential error, so retrying here only shows the same failing sheet again.
+    const res = await SocialLogin.login({ provider: 'google', options: { style: 'bottom', filterByAuthorizedAccounts: false, autoSelectEnabled: false } });
     idToken = (res.result as { idToken?: string | null }).idToken ?? null;
   } catch (err: any) {
     if (isCancelled(err)) {

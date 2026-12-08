@@ -23,6 +23,35 @@
         var t = localStorage.getItem('orbit-theme');
         if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
       } catch (e) {}
+      // A page saved by an older service worker can point at built files a newer deploy removed,
+      // which leaves an empty page. If one of them fails to load, drop the saved pages and the
+      // service worker and load the page fresh, at most once a minute so it can never loop.
+      window.addEventListener(
+        'error',
+        function (event) {
+          var el = event.target;
+          var url = el && (el.src || el.href);
+          if (!url || !/\/assets\//.test(url) || !/^(SCRIPT|LINK)$/.test(el.tagName)) return;
+          try {
+            var last = Number(sessionStorage.getItem('orbit-stale-reload') || 0);
+            if (Date.now() - last < 60000) return;
+            sessionStorage.setItem('orbit-stale-reload', String(Date.now()));
+          } catch (e) {
+            return;
+          }
+          var jobs = [];
+          if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations)
+            jobs.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
+              return Promise.all(regs.map(function (r) { return r.unregister(); }));
+            }));
+          if (window.caches)
+            jobs.push(caches.keys().then(function (keys) {
+              return Promise.all(keys.filter(function (k) { return k.indexOf('orbit-pages') === 0; }).map(function (k) { return caches.delete(k); }));
+            }));
+          Promise.all(jobs).catch(function () {}).then(function () { location.reload(); });
+        },
+        true,
+      );
     </script>
     <style id="orbit-splash-style">
       #orbit-splash {
