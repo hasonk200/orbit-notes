@@ -102,20 +102,23 @@ jobs:
 
       # Google's native sign-in only answers an app signed with the key registered in Firebase (its SHA-1),
       # and Android only installs an update signed with the same key. The key is stored as a repository
-      # secret (base64 of a keystore with Android's standard debug alias and passwords). It is restored to a
-      # file that android/app/build.gradle reads through ORBIT_SIGNING_KEYSTORE: Gradle's default debug key
-      # location is not reliable on the runner (it silently made a new key for every build).
+      # secret (base64 of a keystore with Android's standard debug alias and passwords). android/app/build.gradle
+      # signs every build with the file named by ORBIT_SIGNING_KEYSTORE and stops if it is missing.
       - name: Use Orbit's fixed signing key
         env:
           ANDROID_SIGNING_KEYSTORE: ${{ secrets.ANDROID_SIGNING_KEYSTORE }}
         run: |
           if [ -z "$ANDROID_SIGNING_KEYSTORE" ]; then
-            echo "::warning::ANDROID_SIGNING_KEYSTORE is not set: this APK gets a one-off signing key, so Google sign-in on the phone falls back to the browser and the APK may not install over an earlier one."
-            exit 0
+            echo "::error::ANDROID_SIGNING_KEYSTORE is not set. Without Orbit's key, Google sign-in rejects the app and the APK will not install over earlier versions."
+            exit 1
           fi
           KEYSTORE="$RUNNER_TEMP/orbit-signing.keystore"
           echo "$ANDROID_SIGNING_KEYSTORE" | base64 -d > "$KEYSTORE"
           SHA1=$(keytool -list -v -keystore "$KEYSTORE" -storepass android -alias androiddebugkey | sed -n 's/^[[:space:]]*SHA1: *//p')
+          if [ -z "$SHA1" ]; then
+            echo "::error::ANDROID_SIGNING_KEYSTORE is not a keystore with alias androiddebugkey and password android."
+            exit 1
+          fi
           echo "Signing key SHA1: $SHA1"
           echo "ORBIT_SIGNING_KEYSTORE=$KEYSTORE" >> "$GITHUB_ENV"
           echo "ORBIT_SIGNING_SHA1=$SHA1" >> "$GITHUB_ENV"
@@ -129,7 +132,6 @@ jobs:
 
       # Stop here rather than publish an APK that Google sign-in will reject.
       - name: Check the APK is signed with Orbit's key
-        if: env.ORBIT_SIGNING_SHA1 != ''
         run: |
           APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
           ACTUAL=$("$APKSIGNER" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | sed -n 's/.*certificate SHA-1 digest: *//p' | head -n 1 | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//')
