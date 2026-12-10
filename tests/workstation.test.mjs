@@ -246,18 +246,65 @@ test('shift date: before 5 a.m. belongs to the previous day', () => {
   assert.equal(shiftDate(new Date(2027, 0, 1, 1, 0)), '2026-12-31');
 });
 
-test('diary section: added once with a link, then a time line at its end, never removing anything', () => {
+const texts = (list) => list.content.map((i) => i.content[0].content[0].text);
+
+test('diary section: added once as a collapsible block with a link, then a time line inside it', () => {
   const t = [ul('出門：')];
   const first = writeDiarySection({ type: 'doc', content: [p()] }, project, t, '18:00');
   assert.equal(first.atEnd, true);
-  assert.deepEqual(first.doc.content.map((b) => b.type), ['heading', 'paragraph', 'bulletList']);
-  assert.equal(first.doc.content[1].content[0].type, 'objectLink');
-  assert.equal(first.doc.content[1].content[0].attrs.id, 'proj');
+  assert.equal(first.doc.content.length, 1);
+  const g = first.doc.content[0];
+  assert.equal(g.type, 'blockGroup');
+  assert.equal(g.attrs.title, '🛵 外送工作');
+  assert.equal(g.attrs.collapsed, false);
+  assert.ok(g.attrs.groupId, 'the block gets an id');
+  assert.deepEqual(g.content.map((b) => b.type), ['paragraph', 'bulletList']);
+  assert.equal(g.content[0].content[0].type, 'objectLink');
+  assert.equal(g.content[0].content[0].attrs.id, 'proj');
+  // The template in the project is left as it was.
+  assert.deepEqual(t, [ul('出門：')]);
 
-  const second = writeDiarySection(first.doc, project, t, '19:05');
-  assert.equal(second.doc.content.length, 3, 'no second section');
-  assert.deepEqual(second.doc.content[2].content.map((i) => i.content[0].content[0].text), ['出門：', '19:05 ']);
+  // The editor keeps an empty line after the block: the block still counts as the end of the note.
+  const saved = { type: 'doc', content: [...first.doc.content, p()] };
+  const second = writeDiarySection(saved, project, t, '19:05');
+  assert.equal(second.atEnd, true);
+  assert.deepEqual(second.doc.content.map((b) => b.type), ['blockGroup', 'paragraph'], 'no second section');
+  assert.deepEqual(texts(second.doc.content[0].content[1]), ['出門：', '19:05 ']);
   // A time line still empty is reused, not stacked.
+  assert.equal(writeDiarySection(second.doc, project, t, '19:06').doc, second.doc);
+
+  // A folded block is opened again for the new line; nothing else in it changes.
+  const folded = { type: 'doc', content: [{ ...second.doc.content[0], attrs: { ...second.doc.content[0].attrs, collapsed: true } }] };
+  const reopened = writeDiarySection(folded, project, t, '19:06');
+  assert.equal(reopened.doc.content[0].attrs.collapsed, false);
+  assert.equal(reopened.doc.content[0].attrs.groupId, g.attrs.groupId);
+  assert.deepEqual(texts(reopened.doc.content[0].content[1]), ['出門：', '19:05 ']);
+
+  // Text before and after the block stays; the time line goes inside the block.
+  const around = { type: 'doc', content: [p('早上'), g, h('晚上'), p('later')] };
+  const r = writeDiarySection(around, project, t, '20:00');
+  assert.equal(r.atEnd, false);
+  assert.deepEqual(r.doc.content.map((b) => b.type), ['paragraph', 'blockGroup', 'heading', 'paragraph']);
+  assert.deepEqual(texts(r.doc.content[1].content[1]), ['出門：', '20:00 ']);
+});
+
+test('diary section: a hand-made block without a title is found by its link', () => {
+  const link = { type: 'paragraph', content: [{ type: 'objectLink', attrs: { id: 'proj', display: 'inline' } }] };
+  const mine = { type: 'blockGroup', attrs: { groupId: 'g1', title: '', collapsed: false, groupTasks: true }, content: [link, ul('上班：')] };
+  const other = { type: 'blockGroup', attrs: { groupId: 'g2', title: 'Other', collapsed: false, groupTasks: true }, content: [p('x')] };
+  const r = writeDiarySection({ type: 'doc', content: [other, mine] }, project, [ul('出門：')], '21:00');
+  assert.equal(r.doc.content.length, 2);
+  assert.deepEqual(r.doc.content[0], other);
+  assert.deepEqual(texts(r.doc.content[1].content[1]), ['上班：', '21:00 ']);
+});
+
+test('diary section: an older heading section is still found and appended to', () => {
+  const t = [ul('出門：')];
+  const old = { type: 'doc', content: [h('🛵 外送工作'), p('link'), ul('出門：')] };
+  const second = writeDiarySection(old, project, t, '19:05');
+  assert.equal(second.atEnd, true);
+  assert.equal(second.doc.content.length, 3, 'no block added next to it');
+  assert.deepEqual(texts(second.doc.content[2]), ['出門：', '19:05 ']);
   assert.equal(writeDiarySection(second.doc, project, t, '19:06').doc, second.doc);
 
   // Text before and after the section stays; the time line goes before the next heading.
