@@ -21,7 +21,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import type { Obj } from '../db/schema';
+import type { JSONContent, Obj } from '../db/schema';
 import { createTask, getOrCreateDaily, saveObject } from '../db/indexers';
 import { dateLabel, fromISODate, todayISO } from '../lib/dates';
 import { isRoutineDoneForDate, isRoutineDueOnDate, routineDateFor } from '../lib/routines';
@@ -29,17 +29,20 @@ import { classifyTaskKind, parseQuickTaskInput } from '../lib/tasks';
 import {
   cleanQuote,
   columnOf,
+  diaryTemplate,
   defaultLayout,
   isDefaultLayout,
   MAX_WORKSTATION_QUOTE,
   moveBlock,
   normalizeLayout,
   sameLayout,
+  shiftDate,
   stepBlock,
   toggleBlock,
   visibleBlocks,
   workstationNotes,
   workstationTasks,
+  writeDiarySection,
   type DropTarget,
   type WorkstationBlock,
   type WorkstationColumn,
@@ -51,6 +54,7 @@ import { useT } from '../store/uiStore';
 import { WeekStrip } from '../mobile/WeekStrip';
 import { ActionSheet, type MenuAction } from '../mobile/BottomSheet';
 import { useIsMobile } from '../mobile/useIsMobile';
+import { openWithCaretAtEnd } from '../editor/Editor';
 import { ObjectCard } from './ObjectCard';
 import { Popover } from './Popover';
 import { TaskRow } from './TaskRow';
@@ -606,6 +610,22 @@ export function WorkstationBoard({ obj }: { obj: Obj }) {
     open(`/calendar?mode=day&date=${iso}`);
   };
 
+  // A project with a 「日記範本」 heading: 「今日日記」 opens the shift's day at this project's section.
+  const template = useMemo(() => diaryTemplate(obj.content), [obj.content]);
+  const openDiary = async (t: JSONContent[]) => {
+    const now = new Date();
+    const day = await getOrCreateDaily(shiftDate(now));
+    const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    let atEnd = false;
+    await saveObject(day.id, (cur) => {
+      const r = writeDiarySection(cur.content, obj, t, hhmm);
+      atEnd = r.atEnd;
+      return r.doc === cur.content ? {} : { content: r.doc };
+    });
+    if (atEnd) openWithCaretAtEnd(day.id);
+    open(`/calendar?mode=day&date=${day.dailyDate}`);
+  };
+
   const add = async () => {
     const parsed = parseQuickTaskInput(draft);
     if (!parsed.text) return;
@@ -652,9 +672,9 @@ export function WorkstationBoard({ obj }: { obj: Obj }) {
         return (
           <BlockShell key={id} {...shell} icon={<Zap size={16} />}>
             <div className="wst-links">
-              <button type="button" className="wst-link" onClick={() => void openDay(today)}>
+              <button type="button" className="wst-link" onClick={() => void (template ? openDiary(template) : openDay(today))}>
                 <CalendarDays size={16} />
-                <span>{tr('Today’s note')}</span>
+                <span>{template ? `${tr('Today’s note')} · ${obj.title}` : tr('Today’s note')}</span>
                 <ChevronRight size={16} className="wst-link-chev" />
               </button>
               <button type="button" className="wst-link" onClick={(e) => open('/todos', e)}>

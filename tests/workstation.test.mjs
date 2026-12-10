@@ -13,6 +13,7 @@ after(() => vite.close());
 const {
   cleanQuote,
   columnOf,
+  diaryTemplate,
   defaultLayout,
   isDefaultLayout,
   isWorkstation,
@@ -20,12 +21,14 @@ const {
   moveBlock,
   normalizeLayout,
   sameLayout,
+  shiftDate,
   stepBlock,
   toggleBlock,
   toggleWorkstation,
   visibleBlocks,
   workstationNotes,
   workstationTasks,
+  writeDiarySection,
 } = await vite.ssrLoadModule('/src/lib/workstation.ts');
 
 const task = (id, over = {}) => ({ id, objectId: 'ws', text: id, done: false, status: 'open', kind: 'todo', createdAt: 1, updatedAt: 1, ...over });
@@ -224,4 +227,42 @@ test('folding blocks', () => {
   assert.deepEqual(b.collapsed, ['week']);
   // Folding does not move anything
   assert.deepEqual(b.order, defaultLayout().order);
+});
+
+const h = (text, level = 2) => ({ type: 'heading', attrs: { level }, content: [{ type: 'text', text }] });
+const p = (text) => ({ type: 'paragraph', content: text ? [{ type: 'text', text }] : undefined });
+const ul = (...items) => ({ type: 'bulletList', content: items.map((t) => ({ type: 'listItem', content: [p(t)] })) });
+const project = { id: 'proj', title: '🛵 外送工作' };
+
+test('diary template: only projects with a 日記範本 heading opt in', () => {
+  assert.equal(diaryTemplate({ type: 'doc', content: [h('Goal'), p('x')] }), null);
+  const doc = { type: 'doc', content: [h('Notes'), h('日記範本', 3), ul('出門：', '上班：'), h('Other', 3), p('y')] };
+  assert.deepEqual(diaryTemplate(doc), [ul('出門：', '上班：')]);
+});
+
+test('shift date: before 5 a.m. belongs to the previous day', () => {
+  assert.equal(shiftDate(new Date(2026, 11, 10, 4, 59)), '2026-12-09');
+  assert.equal(shiftDate(new Date(2026, 11, 10, 5, 0)), '2026-12-10');
+  assert.equal(shiftDate(new Date(2027, 0, 1, 1, 0)), '2026-12-31');
+});
+
+test('diary section: added once with a link, then a time line at its end, never removing anything', () => {
+  const t = [ul('出門：')];
+  const first = writeDiarySection({ type: 'doc', content: [p()] }, project, t, '18:00');
+  assert.equal(first.atEnd, true);
+  assert.deepEqual(first.doc.content.map((b) => b.type), ['heading', 'paragraph', 'bulletList']);
+  assert.equal(first.doc.content[1].content[0].type, 'objectLink');
+  assert.equal(first.doc.content[1].content[0].attrs.id, 'proj');
+
+  const second = writeDiarySection(first.doc, project, t, '19:05');
+  assert.equal(second.doc.content.length, 3, 'no second section');
+  assert.deepEqual(second.doc.content[2].content.map((i) => i.content[0].content[0].text), ['出門：', '19:05 ']);
+  // A time line still empty is reused, not stacked.
+  assert.equal(writeDiarySection(second.doc, project, t, '19:06').doc, second.doc);
+
+  // Text before and after the section stays; the time line goes before the next heading.
+  const mixed = { type: 'doc', content: [p('早上'), h('🛵 外送工作'), p('note'), h('晚上'), p('later')] };
+  const r = writeDiarySection(mixed, project, t, '20:00');
+  assert.equal(r.atEnd, false);
+  assert.deepEqual(r.doc.content.map((b) => b.type), ['paragraph', 'heading', 'paragraph', 'bulletList', 'heading', 'paragraph']);
 });
