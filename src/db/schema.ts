@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import type { Workstation } from '../lib/workstation';
 
 export const SCHEMA_VERSION = 3;
 
@@ -61,7 +62,7 @@ export interface Obj {
   /** 'ai' puts the note in the AI workspace. Left off for the user's own space. */
   space?: Space;
   /** Set when the note is shown as a workstation dashboard (see src/lib/workstation.ts). */
-  workstation?: { quote?: string } | null;
+  workstation?: Workstation | null;
   /** Locked by the user: AI apps can never list, search, read or change it. Left off when unlocked. */
   private?: boolean;
 }

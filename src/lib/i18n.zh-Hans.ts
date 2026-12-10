@@ -993,4 +993,11 @@ export const zhHans: Record<string, string> = {
   "Nothing is private yet.": "目前还没有私人内容。",
   "AI apps can read and change everything else. Private notes and routines are left out of every AI tool: they cannot be searched, listed, read or changed. Lock a note with the lock button at its top, and a routine in its edit window.": "AI 应用程序可以读取和修改其他所有内容。私人的笔记和例行任务不会出现在任何 AI 工具里：搜索不到、列不出来、读不到也改不了。笔记用上方的锁头按钮上锁，例行任务在编辑窗口里上锁。",
   "AI connections can read and change everything synced to this Orbit account, except what you make private.": "AI 连接可以读取和修改此 Orbit 账户已同步的所有内容，你设为私人的除外。",
+  "Hide": "隐藏",
+  "Hidden blocks": "已隐藏的块",
+  "Show again": "重新显示",
+  "Reset layout": "重置布局",
+  "Move to the left column": "移到左栏",
+  "Move to the right column": "移到右栏",
+  "Drag a block here": "把块拖到这里",
 };
