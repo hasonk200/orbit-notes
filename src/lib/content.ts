@@ -51,6 +51,31 @@ export function extractTags(doc: JSONContent | undefined): string[] {
   return [...tags];
 }
 
+/**
+ * Rewrite every `tag` node named `from` (case-insensitive) to `to`, plus any live-search
+ * block asking for `from`. Supertag field values live under the type id, which does not
+ * change on a rename, so they need no moving. Returns a new doc, or null if nothing matched.
+ */
+export function renameTagInDoc(doc: JSONContent | undefined, from: string, to: string): JSONContent | null {
+  if (!doc || !from || !to || from === to) return null;
+  const copy: JSONContent = JSON.parse(JSON.stringify(doc));
+  let found = false;
+  walk(copy, (n) => {
+    if (n.type === 'tag' && n.attrs?.name && String(n.attrs.name).toLowerCase() === from) {
+      n.attrs = { ...n.attrs, name: to };
+      found = true;
+    }
+    if (n.type === 'liveSearch') {
+      const q = n.attrs?.query;
+      if (q && String(q.tag ?? '').toLowerCase() === from) {
+        n.attrs = { ...n.attrs, query: { ...q, tag: to } };
+        found = true;
+      }
+    }
+  });
+  return found ? copy : null;
+}
+
 export function extractBlobIds(doc: JSONContent | undefined): string[] {
   const ids = new Set<string>();
   walk(doc, (n) => {
