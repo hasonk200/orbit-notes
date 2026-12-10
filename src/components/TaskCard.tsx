@@ -2,14 +2,14 @@ import { addDays, format, parseISO } from 'date-fns';
 import { ArrowDownLeft, Calendar, CheckCircle2, ExternalLink, Flag, FolderOpen, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { TaskRec, TaskStatus } from '../db/schema';
-import { deleteTask, updateTask } from '../db/indexers';
+import { updateTask } from '../db/indexers';
 import { dateLabel, todayDate, todayISO, toISODate } from '../lib/dates';
 import { NEXT_PRIO, PRIO_MAP, resolveTaskStatus, TASK_STATUSES } from '../lib/tasks';
 import { displayTitle, useActiveObjects, useObject, useTypeMap } from '../store/dataStore';
 import { objPath, useOpen } from '../store/pane';
 import { useT } from '../store/uiStore';
 import { Popover } from './Popover';
-import { confirmDeleteTask } from './TaskRow';
+import { deleteTaskWithUndo } from './TaskRow';
 import { MenuSelect } from './MenuSelect';
 
 export function TaskCard({
@@ -294,9 +294,9 @@ export function TaskCard({
           <button
             type="button"
             className="danger"
-            onClick={async () => {
+            onClick={() => {
               setMenuOpen(false);
-              if (await confirmDeleteTask(task, 'task', tr)) void deleteTask(task.id);
+              void deleteTaskWithUndo(task, 'task', tr);
             }}
           >
             <Trash2 size={13} /> {tr('Delete')}

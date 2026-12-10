@@ -334,6 +334,38 @@ export function removeTaskFromDoc(doc: JSONContent, taskId: string): JSONContent
   return copy;
 }
 
+/** The to-do item with this id anywhere in the document, or null. */
+function findTaskItem(node: JSONContent, taskId: string): JSONContent | null {
+  if (node.type === 'taskItem' && node.attrs?.taskId === taskId) return node;
+  for (const child of node.content ?? []) {
+    const hit = findTaskItem(child, taskId);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function hasTask(node: JSONContent, taskId: string): boolean {
+  if ((node.type === 'taskItem' || isTaskTag(node)) && node.attrs?.taskId === taskId) return true;
+  return (node.content ?? []).some((child) => hasTask(child, taskId));
+}
+
+/**
+ * Undo a task delete. `before` and `after` are the note's content just before and just after the delete.
+ * If the note hasn't changed since, it goes back exactly as it was (the task in its old place).
+ * If it has, a to-do item is added back at the end of the note, so the other edits are kept.
+ * Returns null when there is nothing to do: the task is already there, or it was a tagged line,
+ * which can't be put back safely once the note has changed.
+ */
+export function restoreTaskInDoc(current: JSONContent, before: JSONContent, after: JSONContent, taskId: string): JSONContent | null {
+  if (JSON.stringify(current) === JSON.stringify(after)) return JSON.parse(JSON.stringify(before));
+  if (hasTask(current, taskId)) return null;
+  const item = findTaskItem(before, taskId);
+  if (!item) return null;
+  const copy: JSONContent = JSON.parse(JSON.stringify(current));
+  copy.content = [...(copy.content ?? []), { type: 'taskList', content: [JSON.parse(JSON.stringify(item))] }];
+  return copy;
+}
+
 /** Unwrap a blockGroup matching `groupId` in place, restoring its inner blocks directly into its parent. */
 export function ungroupBlockInDoc(doc: JSONContent, groupId: string): JSONContent | null {
   const copy: JSONContent = JSON.parse(JSON.stringify(doc));

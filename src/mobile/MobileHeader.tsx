@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, MoreHorizontal } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react';
 import { usePane } from '../store/pane';
 import { useT } from '../store/uiStore';
 import { ActionSheet, type MenuAction } from './BottomSheet';
@@ -44,6 +44,12 @@ export function MobileTopBar({ refs }: { refs: SlotRefs }) {
         {pane.canBack && !isHome && (
           <button type="button" className="m-circle" onClick={pane.back} aria-label={tr('Back')}>
             <ChevronLeft size={22} />
+          </button>
+        )}
+        {/* Only after going back: there is a page to go forward to again. */}
+        {pane.canForward && (
+          <button type="button" className="m-circle" onClick={pane.forward} aria-label={tr('Forward')}>
+            <ChevronRight size={22} />
           </button>
         )}
       </div>

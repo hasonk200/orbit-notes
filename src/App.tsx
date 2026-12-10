@@ -152,6 +152,32 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [navigate, setPalette, toggleSidebar]);
 
+  // Mouse side buttons (back = button 3, forward = button 4) move through the history of the pane under the
+  // pointer, like a browser. The browser's own reaction is stopped so a page isn't skipped twice.
+  const splitCtxRef = useRef(splitCtx);
+  splitCtxRef.current = splitCtx;
+  useEffect(() => {
+    if (mobile) return;
+    const side = (e: MouseEvent) => e.button === 3 || e.button === 4;
+    const onDown = (e: MouseEvent) => {
+      if (side(e)) e.preventDefault();
+    };
+    const onUp = (e: MouseEvent) => {
+      if (!side(e)) return;
+      e.preventDefault();
+      const inSplit = !!(e.target as HTMLElement | null)?.closest?.('.pane-split');
+      const ctx = (inSplit && splitCtxRef.current) || mainCtxRef.current;
+      if (e.button === 3) ctx.back();
+      else ctx.forward();
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [mobile]);
+
   // Open local Markdown files launched from Windows Explorer ("Open with Orbit").
   useEffect(() => {
     let unlisten = () => {};
