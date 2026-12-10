@@ -8764,3 +8764,11 @@ body.is-marquee-selecting * {
   --type-color: var(--ok);
   color: var(--ok);
 }
+
+/* Phone keyboard toolbar: undo / redo (greyed out when there is nothing to undo or redo). */
+.kb-btn:disabled {
+  opacity: 0.35;
+}
+.kb-btn.kb-sep {
+  margin-right: 4px;
+}

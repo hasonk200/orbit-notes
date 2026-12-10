@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AtSign, ChevronDown, Hash, IndentDecrease, IndentIncrease, Keyboard, Layers, Link2, List, ListChecks, ListOrdered, Pilcrow, Plus, SquareDashedMousePointer } from 'lucide-react';
+import { AtSign, ChevronDown, Hash, IndentDecrease, IndentIncrease, Keyboard, Layers, Link2, List, ListChecks, ListOrdered, Pilcrow, Plus, Redo2, SquareDashedMousePointer, Undo2 } from 'lucide-react';
 import type { Editor } from '@tiptap/react';
 import { useT } from '../store/uiStore';
 import { useActiveEditor } from './activeEditor';
@@ -62,8 +62,8 @@ function setList(editor: Editor, kind: ListKind) {
 }
 
 /**
- * The toolbar that sits on top of the phone keyboard while writing: indent, tag, commands,
- * dates, links and list type, plus a button that puts the keyboard away.
+ * The toolbar that sits on top of the phone keyboard while writing: undo and redo, indent, tag,
+ * commands, dates, links and list type, plus a button that puts the keyboard away.
  */
 export function KeyboardToolbar() {
   const tr = useT();
@@ -92,8 +92,8 @@ export function KeyboardToolbar() {
   };
   // Keep the editor focused (and the keyboard up) while tapping the toolbar.
   const hold = (e: React.PointerEvent | React.MouseEvent) => e.preventDefault();
-  const btn = (label: string, icon: React.ReactNode, run: () => void, extra?: string) => (
-    <button type="button" className={`kb-btn${extra ? ' ' + extra : ''}`} aria-label={label} title={label} onPointerDown={hold} onMouseDown={hold} onClick={run}>
+  const btn = (label: string, icon: React.ReactNode, run: () => void, extra?: string, disabled?: boolean) => (
+    <button type="button" className={`kb-btn${extra ? ' ' + extra : ''}`} aria-label={label} title={label} disabled={disabled} onPointerDown={hold} onMouseDown={hold} onClick={run}>
       {icon}
     </button>
   );
@@ -131,6 +131,8 @@ export function KeyboardToolbar() {
         </div>
       )}
       <div className="kb-pill">
+        {btn(tr('Undo'), <Undo2 size={18} />, () => editor.chain().focus().undo().run(), undefined, !editor.can().undo())}
+        {btn(tr('Redo'), <Redo2 size={18} />, () => editor.chain().focus().redo().run(), 'kb-sep', !editor.can().redo())}
         {btn(tr('Outdent'), <IndentDecrease size={19} />, () => indent(editor, false))}
         {btn(tr('Indent'), <IndentIncrease size={19} />, () => indent(editor, true))}
         {btn(tr('Tag'), <Hash size={18} />, () => typeTrigger(editor, '#'))}

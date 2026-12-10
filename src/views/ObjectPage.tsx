@@ -24,6 +24,8 @@ import { copyObjectLink } from '../mobile/copyLink';
 import { requestBlockSelect } from '../editor/blockSelectBus';
 import { WorkstationBanner, WorkstationBoard } from '../components/Workstation';
 import { isWorkstation, toggleWorkstation } from '../lib/workstation';
+import { UndoRedoButtons } from '../components/UndoRedoButtons';
+import { useIsMobile } from '../mobile/useIsMobile';
 
 function TitleInput({ id, value, autoFocus, disabled }: { id: string; value: string; autoFocus?: boolean; disabled?: boolean }) {
   const tr = useT();
@@ -130,6 +132,7 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [convertOpen, setConvertOpen] = useState(false);
   const currentSpace = useUI((s) => s.space);
+  const mobile = useIsMobile();
   const iconBtn = useRef<HTMLButtonElement>(null);
   const typeBtn = useRef<HTMLDivElement>(null);
 
@@ -239,6 +242,7 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
           )}
           <span className="muted small">{tr('Edited {time}', { time: relativeTime(obj.updatedAt, tr) })}</span>
           <div className="spacer" />
+          {!obj.deletedAt && !mobile && <UndoRedoButtons objectId={obj.id} />}
           {!obj.deletedAt && (
             <button type="button" className={`icon-btn${wsOn ? ' is-accent' : ''}`} title={wsLabel} aria-pressed={wsOn} onClick={toggleWs}>
               <LayoutDashboard size={16} />

@@ -20,6 +20,7 @@ import { UpcomingTasks } from '../components/CalendarAside';
 import { TaskRow } from '../components/TaskRow';
 import { ObjectRow } from '../components/ObjectCard';
 import { useIsMobile } from '../mobile/useIsMobile';
+import { UndoRedoButtons } from '../components/UndoRedoButtons';
 import { MobileHeader, MobileSegmented } from '../mobile/MobileHeader';
 import { WeekStrip } from '../mobile/WeekStrip';
 import type { MenuAction } from '../mobile/BottomSheet';
@@ -178,6 +179,12 @@ function DayDetail({ iso, idx, tab: shownTab, onTab, hideTabs }: { iso: string; 
             {n ? <span className="tab-count">{n}</span> : null}
           </button>
         ))}
+        {note && showNote && (
+          <>
+            <div className="spacer" />
+            <UndoRedoButtons objectId={note.id} />
+          </>
+        )}
       </div>
       )}
       {showNote && (note ? (

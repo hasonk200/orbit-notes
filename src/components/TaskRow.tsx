@@ -1,14 +1,14 @@
 import { Flag, Trash2 } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import type { TaskRec, TaskStatus } from '../db/schema';
-import { deleteTask, updateTask } from '../db/indexers';
+import { deleteTask, undoDeleteTask, updateTask } from '../db/indexers';
 import { displayTitle, useObject, useTypeMap } from '../store/dataStore';
 import { objPath, useOpen } from '../store/pane';
 import { useT } from '../store/uiStore';
 import { shortDate, todayISO } from '../lib/dates';
 import type { Translate } from '../lib/i18n';
 import { classifyTaskKind, NEXT_PRIO, PRIO_MAP, resolveTaskStatus, STATUS_MAP, TASK_STATUSES } from '../lib/tasks';
-import { askConfirm } from './ConfirmDialog';
+import { showToast } from './Toast';
 import { Popover } from './Popover';
 
 export function TaskRow({
@@ -173,8 +173,8 @@ export function TaskRow({
         type="button"
         className="icon-btn tiny danger task-row-del"
         title={tr('Delete')}
-        onClick={async () => {
-          if (await confirmDeleteTask(task, effectiveKind, tr)) void deleteTask(task.id);
+        onClick={() => {
+          void deleteTaskWithUndo(task, effectiveKind, tr);
         }}
       >
         <Trash2 size={13} />
@@ -183,13 +183,25 @@ export function TaskRow({
   );
 }
 
-/** Ask before deleting a to-do or task: it is cut out of the note it was written in, and there is no undo. */
-export function confirmDeleteTask(task: TaskRec, kind: 'task' | 'todo', tr: Translate) {
-  return askConfirm({
-    title: tr(kind === 'task' ? 'Delete this task?' : 'Delete this to-do?'),
-    message: tr('It’s removed from the note it was written in.'),
-    items: [task.text || tr('Empty task')],
-    confirmLabel: tr('Delete'),
-    danger: true,
-  });
+/**
+ * Delete a to-do or task (it is cut out of the note it was written in) and show a message with
+ * an Undo button for a few seconds, which puts it back where it was.
+ */
+export async function deleteTaskWithUndo(task: TaskRec, kind: 'task' | 'todo', tr: Translate) {
+  const deleted = await deleteTask(task.id);
+  if (!deleted) return;
+  showToast(
+    {
+      message: tr(kind === 'task' ? 'Task deleted' : 'To-do deleted'),
+      action: {
+        label: tr('Undo'),
+        run: () => {
+          void undoDeleteTask(deleted).then((ok) => {
+            if (!ok) showToast({ message: tr('The note changed in the meantime, so it couldn’t be put back.') });
+          });
+        },
+      },
+    },
+    8000,
+  );
 }

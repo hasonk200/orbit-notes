@@ -22,6 +22,7 @@ import { Outliner, zoomTo, zoomTrail, type ZoomCrumb } from './extensions/Outlin
 import { LiveSearch } from './extensions/LiveSearch';
 import { onJump, takeJump } from './jump';
 import { editorBlurred, editorFocused } from '../mobile/activeEditor';
+import { registerNoteEditor } from './noteEditors';
 import { posAtPath } from '../lib/supertags';
 import { TextSelection } from '@tiptap/pm/state';
 import { BlobImage } from './extensions/BlobImage';
@@ -737,9 +738,14 @@ export function ObjectEditor({ obj, autofocus, placeholder }: { obj: Obj; autofo
     }
   }, [obj.content]);
 
+  // Let the note's toolbar (undo / redo buttons) find this editor.
+  const unregisterEditor = useRef<(() => void) | null>(null);
+  useEffect(() => () => unregisterEditor.current?.(), []);
   const onReady = useCallback(
     (e: Editor) => {
       editorRef.current = e;
+      unregisterEditor.current?.();
+      unregisterEditor.current = registerNoteEditor(id, e);
       focusEndIfAsked(id, e);
     },
     [id],

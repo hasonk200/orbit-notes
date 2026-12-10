@@ -1,5 +1,5 @@
 import { db, getMeta, setMeta, uid, type CollectionRec, type JSONContent, type LinkRec, type Obj, type ObjType, type TaskKind, type TaskPriority, type TaskRec, type TaskStatus } from './schema';
-import { assignTaskIds, emptyDoc, extractBlobIds, extractLinkIds, extractTags, extractTasks, patchTaskInDoc, patchTasksInDoc, removeTaskFromDoc, renameTagInDoc, ungroupBlockInDoc, type TaskPatch } from '../lib/content';
+import { assignTaskIds, emptyDoc, extractBlobIds, extractLinkIds, extractTags, extractTasks, patchTaskInDoc, patchTasksInDoc, removeTaskFromDoc, renameTagInDoc, restoreTaskInDoc, ungroupBlockInDoc, type TaskPatch } from '../lib/content';
 import { normalizeTagName } from '../lib/supertags';
 import { dailyTitle, toISODate, todayISO } from '../lib/dates';
 import { classifyTaskKind } from '../lib/tasks';
@@ -425,14 +425,38 @@ export async function ungroupBlockGroup(objectId: string, groupId: string) {
   });
 }
 
-/** Delete a task node cleanly from its source object. */
-export async function deleteTask(taskId: string) {
+/** What a task delete changed, so it can be undone (see undoDeleteTask). */
+export interface DeletedTask {
+  objectId: string;
+  taskId: string;
+  before: JSONContent;
+  after: JSONContent;
+}
+
+/** Delete a task node cleanly from its source object. Returns what changed, for undo. */
+export async function deleteTask(taskId: string): Promise<DeletedTask | null> {
   const task = await db.tasks.get(taskId);
-  if (!task) return;
-  const obj = await db.objects.get(task.objectId);
-  if (!obj) return;
-  const next = removeTaskFromDoc(obj.content, taskId);
-  if (next) await saveObject(obj.id, { content: next });
+  if (!task) return null;
+  let deleted: DeletedTask | null = null;
+  await saveObject(task.objectId, (cur) => {
+    const next = removeTaskFromDoc(cur.content, taskId);
+    if (!next) return {};
+    deleted = { objectId: cur.id, taskId, before: cur.content, after: next };
+    return { content: next };
+  });
+  return deleted;
+}
+
+/** Put a deleted task back (see restoreTaskInDoc). Returns false if it could not be put back. */
+export async function undoDeleteTask(deleted: DeletedTask): Promise<boolean> {
+  let restored = false;
+  await saveObject(deleted.objectId, (cur) => {
+    const content = restoreTaskInDoc(cur.content, deleted.before, deleted.after, deleted.taskId);
+    if (!content) return {};
+    restored = true;
+    return { content };
+  });
+  return restored;
 }
 
 /** Create a new contextual task inside the chosen target object (or Today's Daily Note). */
