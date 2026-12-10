@@ -1022,6 +1022,9 @@ export const zhHant: Record<string, string> = {
   "Midnight (default)": "午夜 12 點（預設）",
   "{time} · earlier hours count as the day before": "{time} · 之前的時間仍算前一天",
   "Before this time Orbit still treats it as the previous day: “today”, today’s to-dos, routine check-offs and today’s diary. Useful if you often work past midnight. Saved on this device only.": "在這個時間之前，Orbit 仍當作前一天：「今天」、今天的待辦、例行任務打勾和今天的日記都算前一天。常常過了午夜才收工的話很好用。只儲存在這部裝置。",
+  "Restore this backup while syncing?": "要在同步開啟時還原這個備份嗎？",
+  "Sync is on, so this also reaches your other devices. Orbit merges instead of replacing: nothing in the cloud is deleted or overwritten. Notes that exist only in the cloud come back here, notes only in the backup are uploaded, and where a note differs the cloud version stays and the backup’s version is saved as a conflict copy for you to compare. Export a backup first if unsure.": "同步開著，所以還原也會影響你的其他裝置。Orbit 會合併而不是取代：雲端的內容不會被刪除或覆蓋。只在雲端的筆記會回到這裡，只在備份裡的筆記會上傳；同一篇筆記兩邊不同時，保留雲端版本，備份的版本另存為衝突副本，讓你自己比對。不確定的話，請先匯出一份備份。",
+  "Restore and merge": "還原並合併",
 };
 
 export function resolveLanguage(saved: string | null, preferred: readonly string[]): Language {
