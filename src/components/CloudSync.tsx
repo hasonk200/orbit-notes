@@ -23,7 +23,7 @@ import { SettingsSection } from './SettingsSection';
 
 const LABEL: Record<SyncStatus, string> = {
   unconfigured: 'Cloud sync not set up',
-  'signed-out': 'Not syncing',
+  'signed-out': 'Not signed in to the cloud',
   connecting: 'Connecting…',
   syncing: 'Syncing…',
   synced: 'Synced',
@@ -42,12 +42,15 @@ function StatusIcon({ status, size = 15 }: { status: SyncStatus; size?: number }
 export function SyncIndicator() {
   const tr = useT();
   const status = useSync((s) => s.status);
+  const lastSyncAt = useSync((s) => s.lastSyncAt);
   const conflicts = useData((s) => s.objects.filter((o) => o.syncConflictOf && !o.deletedAt).length);
   const open = useOpen();
   if (status === 'unconfigured' && !conflicts) return null;
   const label = conflicts ? tr(conflicts === 1 ? '{count} sync conflict' : '{count} sync conflicts', { count: conflicts }) : tr(LABEL[status]);
+  // Hover to see when it last synced.
+  const title = !conflicts && status === 'synced' && lastSyncAt ? `${label} · ${relativeTime(lastSyncAt, tr)}` : label;
   return (
-    <button type="button" className={`sync-ind sync-${status}`} title={label} onClick={(e) => open('/settings', e)}>
+    <button type="button" className={`sync-ind sync-${status}`} title={title} onClick={(e) => open('/settings', e)}>
       <StatusIcon status={status} size={14} />
       <span>{label}</span>
     </button>
@@ -100,7 +103,7 @@ export function CloudSyncSettings() {
       icon={<Cloud size={18} />}
       tone="#3f9bd8"
       title={tr('Cloud sync')}
-      summary={status === 'unconfigured' ? tr('Not set up') : user ? `${user.email ?? user.name ?? ''} · ${tr(LABEL[status])}` : tr('Not signed in')}
+      summary={status === 'unconfigured' ? tr('Not set up') : user ? `${user.email ?? user.name ?? ''} · ${tr(LABEL[status])}` : tr(LABEL['signed-out'])}
     >
       {status === 'unconfigured' ? (
         <p className="muted small">{tr('Firebase isn’t configured. Copy .env.example to .env.local, fill in your Firebase web config and restart the dev server.')}</p>

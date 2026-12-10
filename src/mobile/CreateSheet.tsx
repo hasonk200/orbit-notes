@@ -1,4 +1,5 @@
-import { CalendarDays, Plus } from 'lucide-react';
+import { ArrowUp, CalendarDays, Plus, Repeat } from 'lucide-react';
+import { useState } from 'react';
 import { createObject, getOrCreateDayNote } from '../db/indexers';
 import { AI_LOG_TYPE, creatableTypes } from '../lib/spaces';
 import { todayISO } from '../lib/dates';
@@ -7,14 +8,22 @@ import { useData } from '../store/dataStore';
 import { objPath, useOpen } from '../store/pane';
 import { useT, useUI } from '../store/uiStore';
 import { BottomSheet } from './BottomSheet';
+import { addQuickTodo } from '../components/quickTodo';
 
-/** The "+" sheet on phones: one tile per object type, plus today's daily note and a new type. */
+/** The "+" sheet on phones: a quick to-do box, then one tile per object type, today's daily note, routines and a new type. */
 export function CreateSheet({ onClose }: { onClose: () => void }) {
   const tr = useT();
   const space = useUI((s) => s.space);
   const types = creatableTypes(useData((s) => s.types), useData((s) => s.objects), space);
   const open = useOpen();
   const setTypeEditor = useUI((s) => s.setTypeEditor);
+  const [todo, setTodo] = useState('');
+
+  const addTodo = async () => {
+    if (!todo.trim()) return;
+    const added = await addQuickTodo(todo, { tr, space, open });
+    if (added) onClose();
+  };
 
   const create = async (typeId: string) => {
     onClose();
@@ -29,12 +38,43 @@ export function CreateSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <BottomSheet onClose={onClose} title={tr('Create')} label={tr('Create')}>
+      <form
+        className="create-quick"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void addTodo();
+        }}
+      >
+        <input
+          value={todo}
+          onChange={(e) => setTodo(e.target.value)}
+          placeholder={tr('Add a to-do… (@tomorrow, !p1)')}
+          aria-label={tr('Add a to-do… (@tomorrow, !p1)')}
+          enterKeyHint="done"
+        />
+        <button type="submit" className="icon-btn round" title={tr('Add')} disabled={!todo.trim()}>
+          <ArrowUp size={18} />
+        </button>
+      </form>
       <div className="create-grid">
         <button type="button" className="create-tile" onClick={() => void create('daily')}>
           <span className="create-tile-icon is-today">
             <CalendarDays size={20} />
           </span>
           <span>{tr(space === 'ai' ? 'Today’s AI log' : 'Today’s note')}</span>
+        </button>
+        <button
+          type="button"
+          className="create-tile"
+          onClick={() => {
+            onClose();
+            open('/routines');
+          }}
+        >
+          <span className="create-tile-icon is-routine">
+            <Repeat size={20} />
+          </span>
+          <span>{tr('Routines')}</span>
         </button>
         {types
           .map((t) => (

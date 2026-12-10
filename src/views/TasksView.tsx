@@ -417,7 +417,7 @@ export function TasksView() {
     { id: 'scheduled', label: tr('Scheduled'), icon: <CalendarClock size={14} />, badge: counts.scheduled },
     { id: 'status', label: tr('Status'), icon: <Columns3 size={14} /> },
     { id: 'context', label: tr('Context'), icon: <Compass size={14} /> },
-    { id: 'open', label: tr('Open'), icon: <Circle size={14} />, badge: counts.open },
+    { id: 'open', label: tr('Not done'), icon: <Circle size={14} />, badge: counts.open },
     { id: 'completed', label: tr('Completed'), icon: <CheckCircle2 size={14} />, badge: counts.completed },
     { id: 'all', label: tr('All'), icon: <List size={14} /> },
   ];

@@ -591,7 +591,6 @@ export const zhHant: Record<string, string> = {
   "Back up to folder": "備份到資料夾",
   "Remind me later": "稍後提醒",
   "Cloud sync not set up": "尚未設定雲端同步",
-  "Not syncing": "未同步",
   "Connecting…": "正在連線…",
   "Syncing…": "正在同步…",
   "Synced": "已同步",
@@ -1009,6 +1008,15 @@ export const zhHant: Record<string, string> = {
   "Move to the left column": "移到左欄",
   "Move to the right column": "移到右欄",
   "Drag a block here": "把區塊拖到這裡",
+  "Delete this task?": "要刪除這個專案任務嗎？",
+  "Delete this to-do?": "要刪除這個待辦嗎？",
+  "It’s removed from the note it was written in.": "它會從所在的筆記裡移除，無法復原。",
+  "Pending": "待處理",
+  "Not done": "未完成",
+  "Not signed in to the cloud": "未登入雲端",
+  "Added to the {date} diary": "已加入 {date} 日記",
+  "Added to the {date} AI log": "已加入 {date} AI 日誌",
+  "Due {date}": "{date}到期",
 };
 
 export function resolveLanguage(saved: string | null, preferred: readonly string[]): Language {

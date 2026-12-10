@@ -9,7 +9,7 @@ export interface StatusDef {
 }
 
 export const TASK_STATUSES: StatusDef[] = [
-  { id: 'open', label: 'Open', tone: 'neutral' },
+  { id: 'open', label: 'Pending', tone: 'neutral' },
   { id: 'not_started', label: 'Not Started', tone: 'rose' },
   { id: 'next_up', label: 'Next Up', tone: 'amber' },
   { id: 'in_progress', label: 'In Progress', tone: 'blue' },
