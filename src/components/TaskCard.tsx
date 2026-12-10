@@ -9,6 +9,7 @@ import { displayTitle, useActiveObjects, useObject, useTypeMap } from '../store/
 import { objPath, useOpen } from '../store/pane';
 import { useT } from '../store/uiStore';
 import { Popover } from './Popover';
+import { confirmDeleteTask } from './TaskRow';
 import { MenuSelect } from './MenuSelect';
 
 export function TaskCard({
@@ -293,9 +294,9 @@ export function TaskCard({
           <button
             type="button"
             className="danger"
-            onClick={() => {
+            onClick={async () => {
               setMenuOpen(false);
-              void deleteTask(task.id);
+              if (await confirmDeleteTask(task, 'task', tr)) void deleteTask(task.id);
             }}
           >
             <Trash2 size={13} /> {tr('Delete')}

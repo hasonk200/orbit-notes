@@ -6,7 +6,9 @@ import { displayTitle, useObject, useTypeMap } from '../store/dataStore';
 import { objPath, useOpen } from '../store/pane';
 import { useT } from '../store/uiStore';
 import { shortDate, todayISO } from '../lib/dates';
+import type { Translate } from '../lib/i18n';
 import { classifyTaskKind, NEXT_PRIO, PRIO_MAP, resolveTaskStatus, STATUS_MAP, TASK_STATUSES } from '../lib/tasks';
+import { askConfirm } from './ConfirmDialog';
 import { Popover } from './Popover';
 
 export function TaskRow({
@@ -171,10 +173,23 @@ export function TaskRow({
         type="button"
         className="icon-btn tiny danger task-row-del"
         title={tr('Delete')}
-        onClick={() => void deleteTask(task.id)}
+        onClick={async () => {
+          if (await confirmDeleteTask(task, effectiveKind, tr)) void deleteTask(task.id);
+        }}
       >
         <Trash2 size={13} />
       </button>
     </div>
   );
+}
+
+/** Ask before deleting a to-do or task: it is cut out of the note it was written in, and there is no undo. */
+export function confirmDeleteTask(task: TaskRec, kind: 'task' | 'todo', tr: Translate) {
+  return askConfirm({
+    title: tr(kind === 'task' ? 'Delete this task?' : 'Delete this to-do?'),
+    message: tr('It’s removed from the note it was written in.'),
+    items: [task.text || tr('Empty task')],
+    confirmLabel: tr('Delete'),
+    danger: true,
+  });
 }

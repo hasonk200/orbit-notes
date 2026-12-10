@@ -1,6 +1,6 @@
 import { typeLabel } from '../lib/typeLabels';
 import { useMemo, useRef } from 'react';
-import { CalendarDays, CircleCheck, Compass, Hash, Moon, Network, PanelLeft, Plus, Repeat, Search, Settings, SquareCheckBig, Sun, Monitor, Trash } from 'lucide-react';
+import { CircleCheck, Compass, Hash, Moon, Network, PanelLeft, Plus, Repeat, Search, Settings, SquareCheckBig, Sun, Monitor, Trash } from 'lucide-react';
 import { displayTitle, useData, useObjMap, useSpaceRoutines, useSpaceTasks, useSpaceTypes } from '../store/dataStore';
 import { useT, useUI } from '../store/uiStore';
 import { objPath, useOpen, usePane } from '../store/pane';
@@ -107,10 +107,11 @@ export function Sidebar() {
       </div>
 
       <nav className="sb-nav">
-        <NavItem icon={<CalendarDays size={16} />} label={tr('Diary')} path="/calendar" active={isCal} />
+        {/* One entry for the diary: it opens today's page (the calendar's other views are one tap away there). */}
         <NavItem
           icon={<span className="nav-today">{new Date().getDate()}</span>}
-          label={tr('Today')}
+          label={tr('Diary')}
+          active={isCal}
           onClick={async (e) => {
             const altKey = e.altKey;
             await getOrCreateDayNote(todayISO());
