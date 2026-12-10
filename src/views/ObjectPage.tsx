@@ -1,6 +1,6 @@
 import { useT } from '../store/uiStore';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, Columns2, ImagePlus, Link2, Lock, LockOpen, Pin, PinOff, RotateCcw, Shapes, SquareDashedMousePointer, Trash, X } from 'lucide-react';
+import { ArrowLeftRight, Columns2, ImagePlus, LayoutDashboard, Link2, Lock, LockOpen, Pin, PinOff, RotateCcw, Shapes, SquareDashedMousePointer, Trash, X } from 'lucide-react';
 import { relativeTime } from '../lib/dates';
 import { isComposing } from '../lib/keyboard';
 import { togglePinned, useData, useObject } from '../store/dataStore';
@@ -22,6 +22,7 @@ import { MobileHeader } from '../mobile/MobileHeader';
 import type { MenuAction } from '../mobile/BottomSheet';
 import { copyObjectLink } from '../mobile/copyLink';
 import { requestBlockSelect } from '../editor/blockSelectBus';
+import { WorkstationBanner, WorkstationBoard } from '../components/Workstation';
 
 function TitleInput({ id, value, autoFocus, disabled }: { id: string; value: string; autoFocus?: boolean; disabled?: boolean }) {
   const tr = useT();
@@ -155,6 +156,9 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
   const target = otherSpace(space);
   const moveLabel = tr(target === 'ai' ? 'Move to the AI workspace' : 'Move to my space');
   const move = () => void moveToSpace(obj.id, target);
+  const isWs = !!obj.workstation && !obj.deletedAt;
+  const wsLabel = tr(obj.workstation ? 'Turn off workstation view' : 'Show as workstation');
+  const toggleWs = () => void saveObject(obj.id, { workstation: obj.workstation ? null : { quote: '' } });
   const locked = isPrivate(obj);
   const lockLabel = tr(locked ? 'Share with AI again' : 'Make private (hidden from AI)');
   const toggleLock = () => void setNotePrivate(obj.id, !locked);
@@ -165,6 +169,7 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
     ...(cover
       ? [{ key: 'cover', icon: <ImagePlus size={20} />, label: tr('Change cover'), onClick: addCover }]
       : [{ key: 'cover', icon: <ImagePlus size={20} />, label: tr('Add cover image'), onClick: addCover }]),
+    { key: 'workstation', icon: <LayoutDashboard size={20} />, label: wsLabel, onClick: toggleWs },
     { key: 'type', icon: <Shapes size={20} />, label: tr('Change type'), onClick: () => setConvertOpen(true) },
     { key: 'space', icon: <ArrowLeftRight size={20} />, label: moveLabel, onClick: move },
     { key: 'private', icon: locked ? <LockOpen size={20} /> : <Lock size={20} />, label: lockLabel, onClick: toggleLock },
@@ -176,7 +181,7 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
   ];
 
   return (
-    <div className="obj-page" style={{ ['--type-color' as any]: type?.color }}>
+    <div className={`obj-page${isWs ? ' is-workstation' : ''}`} style={{ ['--type-color' as any]: type?.color }}>
       <MobileHeader actions={mobileActions} menuLabel={tr('Note actions')} />
       {obj.syncConflictOf && !obj.deletedAt && (
         <div className="banner warn">
@@ -200,7 +205,8 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
           </button>
         </div>
       )}
-      {cover && (
+      {isWs && <WorkstationBanner obj={obj} cover={cover} onAddCover={addCover} />}
+      {cover && !isWs && (
         <div className="obj-cover">
           <img src={cover} alt="" />
           <div className="obj-cover-actions">
@@ -230,7 +236,12 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
           )}
           <span className="muted small">{tr('Edited {time}', { time: relativeTime(obj.updatedAt, tr) })}</span>
           <div className="spacer" />
-          {!cover && (
+          {!obj.deletedAt && (
+            <button type="button" className={`icon-btn${obj.workstation ? ' is-accent' : ''}`} title={wsLabel} aria-pressed={!!obj.workstation} onClick={toggleWs}>
+              <LayoutDashboard size={16} />
+            </button>
+          )}
+          {!cover && !isWs && (
             <button type="button" className="icon-btn" title={tr('Add cover image')} onClick={addCover}>
               <ImagePlus size={16} />
             </button>
@@ -275,11 +286,12 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
         {convertOpen && <ConvertTypeMenu obj={obj} anchor={typeBtn.current} onClose={() => setConvertOpen(false)} />}
 
         <PropertyPanel obj={obj} type={type} />
+        {isWs && <WorkstationBoard obj={obj} />}
         <div className="obj-editor">
           <ObjectEditor key={obj.id} obj={obj} />
         </div>
         <AiNotesPanel obj={obj} />
-        {linkedTasks.length > 0 && (
+        {linkedTasks.length > 0 && !isWs && (
           <section className="ctx-tasks-section">
             <h3>
               Linked Tasks <span className="count">{linkedTasks.length}</span>

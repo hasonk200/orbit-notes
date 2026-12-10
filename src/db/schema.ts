@@ -60,6 +60,8 @@ export interface Obj {
   aiNotes?: AiNote[];
   /** 'ai' puts the note in the AI workspace. Left off for the user's own space. */
   space?: Space;
+  /** Set when the note is shown as a workstation dashboard (see src/lib/workstation.ts). */
+  workstation?: { quote?: string } | null;
   /** Locked by the user: AI apps can never list, search, read or change it. Left off when unlocked. */
   private?: boolean;
 }
