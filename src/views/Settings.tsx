@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { askConfirm } from '../components/ConfirmDialog';
 import { Archive, Database, Download, FolderOpen, Keyboard, Monitor, Moon, Palette, RotateCcw, Sun, Upload } from 'lucide-react';
 import { SettingsSection } from '../components/SettingsSection';
-import { downloadBackup, importBackupZip } from '../db/backup';
+import { downloadBackup } from '../db/backup';
+import { restoreBackup } from '../sync/restore';
+import { useSync } from '../sync/state';
+import { useWebDav } from '../sync/webdav';
 import { backupToFolder, chooseBackupFolder, forgetBackupFolder, fsSupported, getBackupFolder } from '../db/fsSync';
 import { pruneOrphans, reindexAll } from '../db/indexers';
 import { db } from '../db/schema';
@@ -21,6 +24,9 @@ export function Settings() {
   const lastBackupAt = useData((s) => s.lastBackupAt);
   const objects = useData((s) => s.objects);
   const tasks = useData((s) => s.tasks);
+  // Restoring while syncing merges with the cloud instead of replacing it, so the dialog says so.
+  const cloudSyncOn = !!useSync((s) => s.user);
+  const webDavOn = !!useWebDav((s) => s.config);
   const [folder, setFolder] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -126,9 +132,18 @@ export function Settings() {
               const f = e.target.files?.[0];
               e.target.value = '';
               if (!f) return;
-              if (!(await askConfirm({ title: tr('Replace all data?'), message: tr('Importing replaces ALL current data with the backup. Export a backup first if unsure. Continue?'), items: [f.name], confirmLabel: tr('Import'), danger: true }))) return;
+              const syncing = cloudSyncOn || webDavOn;
+              const ok = syncing
+                ? await askConfirm({
+                    title: tr('Restore this backup while syncing?'),
+                    message: tr('Sync is on, so this also reaches your other devices. Orbit merges instead of replacing: nothing in the cloud is deleted or overwritten. Notes that exist only in the cloud come back here, notes only in the backup are uploaded, and where a note differs the cloud version stays and the backup’s version is saved as a conflict copy for you to compare. Export a backup first if unsure.'),
+                    items: [f.name],
+                    confirmLabel: tr('Restore and merge'),
+                  })
+                : await askConfirm({ title: tr('Replace all data?'), message: tr('Importing replaces ALL current data with the backup. Export a backup first if unsure. Continue?'), items: [f.name], confirmLabel: tr('Import'), danger: true });
+              if (!ok) return;
               void run(async () => {
-                const r = await importBackupZip(f);
+                const r = await restoreBackup(f);
                 return tr('Imported {objects} objects and {images} images.', { objects: r.objects, images: r.blobs });
               });
             }}

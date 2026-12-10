@@ -363,6 +363,21 @@ export function initSync() {
   });
 }
 
+/**
+ * Stop cloud sync while a backup restore replaces local data, so the restore's own deletes and writes
+ * aren't pushed one by one. Returns a function that starts again for the same account: a fresh start
+ * downloads what only the cloud has and then compares every note (see importBackupZip).
+ */
+export function pauseSync(): () => void {
+  if (!installed || !uid) return () => {};
+  const user = fb().auth.currentUser;
+  stop();
+  return () => {
+    const current = fb().auth.currentUser;
+    if (user && current && current.uid === user.uid && !uid) start(current);
+  };
+}
+
 /** Re-push everything (manual "Sync now"). */
 export async function syncNow() {
   if (!uid) return;

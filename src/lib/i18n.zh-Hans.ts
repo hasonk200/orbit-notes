@@ -1000,4 +1000,7 @@ export const zhHans: Record<string, string> = {
   "Move to the left column": "移到左栏",
   "Move to the right column": "移到右栏",
   "Drag a block here": "把块拖到这里",
+  "Restore this backup while syncing?": "要在同步打开时还原这个备份吗？",
+  "Sync is on, so this also reaches your other devices. Orbit merges instead of replacing: nothing in the cloud is deleted or overwritten. Notes that exist only in the cloud come back here, notes only in the backup are uploaded, and where a note differs the cloud version stays and the backup’s version is saved as a conflict copy for you to compare. Export a backup first if unsure.": "同步开着，所以还原也会影响你的其他设备。Orbit 会合并而不是取代：云端的内容不会被删除或覆盖。只在云端的笔记会回到这里，只在备份里的笔记会上传；同一篇笔记两边不同时，保留云端版本，备份的版本另存为冲突副本，让你自己比对。不确定的话，请先导出一份备份。",
+  "Restore and merge": "还原并合并",
 };
