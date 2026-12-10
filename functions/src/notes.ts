@@ -1,18 +1,20 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { FieldPath, type Firestore, type Transaction } from 'firebase-admin/firestore';
 import { z } from 'zod';
-import type { AiNote, JSONContent, Obj, ObjType } from '../../src/db/schema';
+import type { AiNote, CollectionRec, JSONContent, Obj, ObjType } from '../../src/db/schema';
 import { assignTaskIds, docText, emptyDoc, extractTags, extractTasks, patchTaskInDoc, walk } from '../../src/lib/content';
 import { dailyTitle } from '../../src/lib/dates';
 import { markdownToBlocks } from '../../src/lib/markdown';
 import { InsertError, insertMarkdown } from '../../src/lib/insertMarkdown';
 import { appendAiNote, HANDBOOK_ID, handbookTemplate, handbookTitle, MAX_AI_NOTE_LENGTH } from '../../src/lib/aiNotes';
 import { appendTask } from '../../src/lib/taskInput';
-import { AI_DOC_TYPE, AI_LOG_TYPE, AI_TYPES, aiDocTitle, aiLogId, aiLogTitle, appendAiWork, spaceOf } from '../../src/lib/spaces';
+import { AI_DOC_TYPE, AI_LOG_TYPE, aiDocTitle, aiLogId, aiLogTitle, appendAiWork, spaceOf } from '../../src/lib/spaces';
 import { classifyTaskKind } from '../../src/lib/tasks';
+import { BUILTIN_TYPES } from '../../src/lib/builtinTypes';
+import { isPrivate } from '../../src/lib/privacy';
 import {
-  isRoutineDoneForDate, isRoutineDueOnDate, isRoutineMetaKey, last7DaysStatus, routineDateFor, routineLeadDays, routineMetaKey,
-  routineStreak, sortRoutines, toggleRoutineForDate, upcomingRoutineDate, type RoutineRec,
+  isRoutineDoneForDate, isRoutineDueOnDate, isRoutineMetaKey, last7DaysStatus, MAX_ROUTINE_LEAD_DAYS, normalizeRoutine, routineDateFor,
+  routineLeadDays, routineMetaKey, routineStreak, sortRoutines, toggleRoutineForDate, upcomingRoutineDate, type RoutineRec,
 } from '../../src/lib/routineRules';
 import { objectFingerprint } from '../../src/sync/objectVersions';
 
@@ -22,7 +24,11 @@ export class ApiError extends Error {
 
 export const READ = 'orbit:read';
 export const WRITE = 'orbit:write';
-export type Actor = { uid: string; grantId: string; name: string; scopes: string[] };
+/**
+ * Who is calling. AI connections never see notes or routines the user made private; only the
+ * signed-in account owner (Orbit's own history screen) does, so they can review and undo there.
+ */
+export type Actor = { uid: string; grantId: string; name: string; scopes: string[]; seesPrivate?: boolean };
 export const account = (db: Firestore, uid: string) => db.collection('orbitAiAccounts').doc(uid);
 
 const id = z.string().regex(/^[^/\x00-\x1f\x7f]+$/u).max(400).refine((value) => value !== '.' && value !== '..' && !/^__.*__$/.test(value));
@@ -44,20 +50,37 @@ const taskFields = {
   kind: taskKind.nullable().optional().describe('Explicitly mark as a one-off "todo" or a project "task". Omit to auto-classify.'),
 };
 const docStatus: Record<string, string> = { draft: 'Draft', review: 'To review' };
+const propValue = z.union([z.string().max(5000), z.number().finite(), z.boolean(), z.array(id).max(50), z.null()]);
+const props = z.record(z.string().min(1).max(100), propValue)
+  .refine((value) => Object.keys(value).length <= 30, 'Set at most 30 fields at a time.')
+  .describe('Field values by key (see list_types), e.g. {"status": "Active", "due": "2026-12-31"}. Relations take note ids. null clears a field.');
+const cadence = z.enum(['daily', 'weekdays', 'weekends', 'weekly', 'monthly']);
+const routineFields = {
+  note: z.string().max(2000).nullable().optional().describe('A short note shown under the title.'),
+  icon: z.string().max(16).nullable().optional().describe('One emoji.'),
+  weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7).optional().describe('For "weekly": days of the week, 0 = Sunday … 6 = Saturday.'),
+  month_day: z.number().int().min(1).max(31).optional().describe('For "monthly": the day of the month.'),
+  remind_days_before: z.number().int().min(0).max(MAX_ROUTINE_LEAD_DAYS).optional().describe('For "monthly": show it this many days before its day.'),
+  kind: z.enum(['to_do', 'heads_up']).optional().describe('"heads_up" for a reminder that is acknowledged rather than done.'),
+  time_of_day: z.enum(['anytime', 'morning', 'afternoon', 'evening']).optional(),
+  space: space.optional().describe('"me" (default) for the user’s Routines page, "ai" for the AI workspace.'),
+  date: date.optional().describe('Today in the user’s local calendar, for the state returned.'),
+};
 
 export const operations = {
   get_ai_context: { description: 'Start here. Reads the AI handbook (the user’s standing instructions for AI apps, and notes earlier AI sessions left for everyone) and the AI workspace: what earlier sessions left for you to do next and how many items wait for the user. Call it once at the start of a session, before reading or changing notes.', input: z.object({}), write: false },
-  search_notes: { description: 'Search synced notes in your Orbit account. Use the next cursor to continue across pages.', input: z.object({
+  search_notes: { description: 'Search synced notes in your Orbit account by text, type, date or space. Projects, people, books, ideas and meetings are notes too: filter them with type_id (for example "project"; list_types gives every type). An empty query lists notes, newest first. Each call looks through up to 200 notes, so a page can hold fewer results than the limit while there are more: keep following next_cursor until it is null.', input: z.object({
     query: z.string().max(300).default(''), type_id: id.optional(), from_date: date.optional(), to_date: date.optional(),
     space: space.optional().describe('Only notes in the user’s own space ("me") or the AI workspace ("ai"). Omit to search both.'),
     in_trash: z.boolean().default(false), limit: page, cursor: z.string().max(1000).optional(),
   }), write: false },
-  get_note: { description: 'Read a note, its version, and its tasks. Use next_offset to read more text.', input: z.object({
+  get_note: { description: 'Read a note, its fields (props, such as a project’s status and due date), its version, and its tasks. Use next_offset to read more text.', input: z.object({
     ...target, offset: z.number().int().min(0).max(1000000).default(0),
   }), write: false },
   list_tasks: { description: 'List the items on Orbit’s To-do and Tasks pages: every to-do and project task in the user’s notes, with its source note. Filter by kind ("todo" or "task"), AI to-do kind ("confirm": waiting for the user, "next": left for the next AI session), completion, or due date. A page can hold fewer items than the limit while there are more: keep following next_cursor until it is null.', input: z.object({
     done: z.boolean().optional(), kind: taskKind.optional(), ai_todo: aiTodoKind.optional(), due_from: date.optional(), due_to: date.optional(), limit: page, cursor: z.string().max(1000).optional(),
   }), write: false },
+  list_types: { description: 'List the note types in Orbit (Page, Daily Note, Project, Person, Book, Idea, Meeting, the AI workspace’s types and any the user made), each with its fields and its collections (folders inside a type). Use a type id with search_notes and create_note, and the field keys with props in create_note and update_note.', input: z.object({}), write: false },
   list_routines: { description: 'List the user’s routines: the recurring habits on Orbit’s Routines page (every day, weekdays, once a weekend, chosen weekdays, or a day each month). Routines are not tasks and are not in notes, so list_tasks and search_notes do not show them. For each routine you get its schedule, whether it is due and done on the given day, its streak and the last 7 days. A monthly routine can have a reminder lead time: in the days before its day it is already due, and reminder gives that coming day. kind "heads_up" marks a routine that is only a reminder to see (like "the card statement is out"): it is acknowledged rather than done, and drops off after its day.', input: z.object({
     date: date.describe('The day to report on: usually today in the user’s local calendar.'),
     due_only: z.boolean().default(false).describe('Only routines due on that day.'),
@@ -75,6 +98,7 @@ export const operations = {
     date: date.optional().describe('AI documents: today’s date in the user’s local calendar.'),
     status: z.enum(['draft', 'review']).optional().describe('AI documents: "draft" (default) while you work, "review" when it is ready for the user to check.'),
     related_notes: z.array(id).max(20).optional().describe('AI documents: ids of the notes this document is about.'),
+    props: props.optional(),
   }), write: true },
   log_ai_work: { description: 'Record one piece of work in today’s AI log in the AI workspace (one log per day; Orbit creates it and lays out the entry). Call it once when you finish a task: what you did, which notes you changed, what is left for next time and what the user should check. Each open item becomes an "AI next time" to-do and each confirm item a "Waiting for you" to-do.', input: z.object({
     ...request,
@@ -92,15 +116,15 @@ export const operations = {
   append_to_note: { description: 'Append Markdown text to the end of a note, preserving existing content. To add lines elsewhere, use update_note with insert_text.', input: z.object({
     ...request, ...target, text: markdown,
   }), write: true },
-  update_note: { description: 'Change a note without touching the rest of it. Use exactly one content change: insert_text adds Markdown right after (or before) the line that contains a unique fragment, which is how to add lines in the middle of a note; replace_text swaps one unique text fragment inside a single editor text node (keeps formatting and links); replace_body rewrites the whole body from Markdown and drops links to other notes, tags, dates, supertag fields and task details that the new Markdown does not repeat. title renames the note. Every change can be undone with undo_change.', input: z.object({
-    ...request, ...existing, title: title.optional(), replace_text: z.object({ from: text, to: z.string().max(20000) }).optional(),
+  update_note: { description: 'Change a note without touching the rest of it. Use exactly one content change: insert_text adds Markdown right after (or before) the line that contains a unique fragment, which is how to add lines in the middle of a note; replace_text swaps one unique text fragment inside a single editor text node (keeps formatting and links); replace_body rewrites the whole body from Markdown and drops links to other notes, tags, dates, supertag fields and task details that the new Markdown does not repeat. title renames the note, and props sets its fields (such as a project’s status or due date; see list_types). Every change can be undone with undo_change.', input: z.object({
+    ...request, ...existing, title: title.optional(), props: props.optional(), replace_text: z.object({ from: text, to: z.string().max(20000) }).optional(),
     insert_text: z.object({
       anchor: text.describe('A fragment that appears in exactly one line (paragraph, heading, list or to-do item) of the note.'),
       text: markdown,
       position: z.enum(['after', 'before']).default('after').describe('Put the new text after (default) or before that line. Next to a list item, new list items join that list.'),
     }).optional(),
     replace_body: markdown.optional(),
-  }).refine((input) => input.title !== undefined || input.replace_text !== undefined || input.insert_text !== undefined || input.replace_body !== undefined, 'Supply a title, insert_text, replace_text or replace_body.')
+  }).refine((input) => input.title !== undefined || input.props !== undefined || input.replace_text !== undefined || input.insert_text !== undefined || input.replace_body !== undefined, 'Supply a title, props, insert_text, replace_text or replace_body.')
     .refine((input) => [input.replace_text, input.insert_text, input.replace_body].filter((v) => v !== undefined).length <= 1, 'Use only one of insert_text, replace_text or replace_body per call.'), write: true },
   add_ai_note: { description: 'Leave a short note for future AI sessions. With note_id it is added to that note’s AI notes: what you changed and why, what is still open, what to watch out for. Without note_id it goes to the AI handbook, for things that apply everywhere (the user’s preferences, habits, rules). AI notes are kept apart from the note body and folded away for the user; get_note and get_ai_context return them as ai_notes. Do not repeat what the note itself already says.', input: z.object({
     ...request, note_id: id.optional().describe('The note this is about. Omit to write in the AI handbook.'), text: z.string().trim().min(1).max(MAX_AI_NOTE_LENGTH),
@@ -115,6 +139,13 @@ export const operations = {
   complete_routine: { description: 'Check off a routine for a day, or clear that check with done: false. Use the routine id from list_routines. A weekend routine counts once per weekend and a monthly one once per month; during a monthly routine’s reminder window the check counts for its coming day. For a heads-up routine this is the user’s “Got it”. Nothing changes if the routine is already in that state. Can be undone with undo_change.', input: z.object({
     ...request, routine_id: id, date: date.describe('The day in the user’s local calendar, usually today.'),
     done: z.boolean().default(true).describe('true (default) to check it off, false to clear the check.'),
+  }), write: true },
+  add_routine: { description: 'Add a routine (a recurring habit) to Orbit’s Routines page. cadence: "daily", "weekdays" (Mon–Fri), "weekends" (once each weekend), "weekly" (on chosen weekdays) or "monthly" (on a day of the month). Can be undone with undo_change.', input: z.object({
+    ...request, title: z.string().trim().min(1).max(200), cadence, ...routineFields,
+  }), write: true },
+  update_routine: { description: 'Change a routine: rename it, change its schedule, note, icon, kind or time of day. Use the id and version from list_routines; fields you leave out stay as they are. Check-offs are kept. Can be undone with undo_change.', input: z.object({
+    ...request, routine_id: id, version: z.string().max(100).describe('Version from list_routines.'),
+    title: z.string().trim().min(1).max(200).optional(), cadence: cadence.optional(), ...routineFields,
   }), write: true },
   trash_note: { description: 'Move one note to Orbit’s recoverable Trash.', input: z.object({ ...request, ...existing }), write: true },
   restore_note: { description: 'Restore one note from Orbit’s Trash.', input: z.object({ ...request, ...existing }), write: true },
@@ -223,6 +254,104 @@ function publicRoutine(r: RoutineRec, day: string) {
   };
 }
 
+/** A note's icon, fields and collections, as get_note and search results return them. */
+const noteDetails = (note: Obj) => ({ icon: note.icon ?? null, props: note.props ?? {}, collection_ids: note.collectionIds ?? [] });
+
+/** A note type from its synced record, or Orbit's built-in copy when it has not synced. */
+function decodeType(typeId: string, record?: { json?: string; deleted?: boolean }): ObjType | null {
+  if (record && !record.deleted && record.json) {
+    try {
+      const type = JSON.parse(record.json) as ObjType;
+      if (type?.id === typeId) return type;
+    } catch { /* fall back to the built-in copy */ }
+  }
+  return BUILTIN_TYPES.find((t) => t.id === typeId) ?? null;
+}
+
+function publicType(type: ObjType) {
+  return {
+    id: type.id, name: type.name, icon: type.icon, space: type.space === 'ai' ? 'ai' : 'me', tag: type.tag ?? null,
+    fields: (type.properties ?? []).map((p) => ({
+      key: p.key, name: p.name, kind: p.kind,
+      ...(p.kind === 'select' ? { options: p.options ?? [] } : {}),
+      ...(p.kind === 'relation' ? { target_type_id: p.targetTypeId ?? null, multiple: !!p.multi } : {}),
+    })),
+  };
+}
+
+/** Set a note's fields, checked against its type. Returns the new props and the notes its relations point at. */
+function applyProps(type: ObjType | null, current: Record<string, any>, patch: Record<string, unknown>) {
+  const defs = new Map((type?.properties ?? []).map((p) => [p.key, p]));
+  const next: Record<string, any> = { ...current };
+  const linked: string[] = [];
+  for (const [key, value] of Object.entries(patch)) {
+    const def = defs.get(key);
+    if (!def) {
+      throw new ApiError(400, `"${key}" is not a field of this note type. ` +
+        (defs.size ? 'Its fields are: ' + [...defs.keys()].join(', ') + '.' : 'This type has no fields.'));
+    }
+    if (value === null) { delete next[key]; continue; }
+    const wrong = (hint: string) => new ApiError(400, `The ${def.kind} field "${key}" takes ${hint}.`);
+    switch (def.kind) {
+      case 'text': case 'url':
+        if (typeof value !== 'string') throw wrong('text');
+        next[key] = value;
+        break;
+      case 'number':
+        if (typeof value !== 'number') throw wrong('a number');
+        next[key] = value;
+        break;
+      case 'checkbox':
+        if (typeof value !== 'boolean') throw wrong('true or false');
+        next[key] = value;
+        break;
+      case 'date':
+        if (typeof value !== 'string' || !date.safeParse(value).success) throw wrong('a date (YYYY-MM-DD)');
+        next[key] = value;
+        break;
+      case 'select':
+        if (typeof value !== 'string' || (def.options?.length && !def.options.includes(value))) {
+          throw wrong('one of: ' + (def.options ?? []).join(', '));
+        }
+        next[key] = value;
+        break;
+      case 'relation': {
+        const ids = typeof value === 'string' ? [value] : Array.isArray(value) ? value : null;
+        if (!ids || ids.some((v) => !id.safeParse(v).success)) throw wrong('note ids');
+        const unique = [...new Set(ids as string[])];
+        if (!def.multi && unique.length > 1) throw wrong('one note id');
+        linked.push(...unique);
+        next[key] = def.multi ? unique : unique[0] ?? null;
+        break;
+      }
+    }
+  }
+  return { props: next, linked };
+}
+
+type RoutineInput = {
+  title?: string; cadence?: RoutineRec['cadence']; note?: string | null; icon?: string | null; weekdays?: number[];
+  month_day?: number; remind_days_before?: number; kind?: 'to_do' | 'heads_up'; time_of_day?: RoutineRec['timeSlot']; space?: 'me' | 'ai';
+};
+
+/** A routine with the API's changes applied, tidied the way the app tidies its own edits. */
+function routineFrom(base: RoutineRec, input: RoutineInput, now: number): RoutineRec {
+  return normalizeRoutine({
+    ...base,
+    ...(input.title !== undefined ? { title: input.title } : {}),
+    ...(input.cadence !== undefined ? { cadence: input.cadence } : {}),
+    ...(input.note !== undefined ? { note: input.note ?? undefined } : {}),
+    ...(input.icon !== undefined ? { icon: input.icon } : {}),
+    ...(input.weekdays !== undefined ? { weekdays: input.weekdays } : {}),
+    ...(input.month_day !== undefined ? { monthDay: input.month_day } : {}),
+    ...(input.remind_days_before !== undefined ? { remindDaysBefore: input.remind_days_before } : {}),
+    ...(input.kind !== undefined ? { notice: input.kind === 'heads_up' } : {}),
+    ...(input.time_of_day !== undefined ? { timeSlot: input.time_of_day } : {}),
+    ...(input.space !== undefined ? { space: input.space } : {}),
+    updatedAt: now,
+  });
+}
+
 function appendText(content: JSONContent, body: string): JSONContent {
   const added = markdownToBlocks(body);
   const blocks = content.content ?? [];
@@ -288,17 +417,37 @@ export function createNotesService(db: Firestore, appUrl: URL) {
     const validation = definition.input.safeParse(raw);
     if (!validation.success) throw new ApiError(400, validation.error.issues.map((issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`).join('; '));
     const notes = db.collection('users').doc(actor.uid).collection('objects');
+    const meta = db.collection('users').doc(actor.uid).collection('meta');
     const changes = account(db, actor.uid).collection('changes');
+    /** Private notes and routines are invisible to AI connections: every read and write below checks this. */
+    const hidden = (record: { private?: boolean | null } | null | undefined) => !actor.seesPrivate && isPrivate(record);
+    /** A note an AI may see, or null when it is missing, unreadable or private. */
+    const visibleNote = (noteId: string, record?: CloudObject) => {
+      let note: Obj | null;
+      try { note = decode(noteId, record); } catch { return null; }
+      return note && !hidden(note) ? note : null;
+    };
+
+    /** Whether a change record may be shown: never when it is about something private, then or now. */
+    async function changeVisible(entries: Change[]) {
+      if (actor.seesPrivate || !entries.length) return entries.map(() => true);
+      const refs = entries.map((c) => c.routine_id ? meta.doc(routineMetaKey(c.routine_id)) : notes.doc(c.note_id));
+      const current = await db.getAll(...refs);
+      return entries.map((c, i) => {
+        try {
+          if (c.before_json && isPrivate(JSON.parse(c.before_json))) return false;
+          const record = current[i].data() as CloudObject | undefined;
+          if (!record?.json || record.deleted) return true;
+          return !isPrivate(JSON.parse(record.json));
+        } catch { return false; }
+      });
+    }
 
     async function resolveLinkedTypes(linkIds: string[], cache: Map<string, string | null>) {
       const missing = linkIds.filter((lid) => !cache.has(lid));
       if (missing.length) {
         const snaps = await db.getAll(...missing.map((lid) => notes.doc(lid)));
-        for (const snap of snaps) {
-          let decoded: Obj | null = null;
-          try { decoded = decode(snap.id, snap.data() as CloudObject | undefined); } catch { decoded = null; }
-          cache.set(snap.id, decoded?.typeId ?? null);
-        }
+        for (const snap of snaps) cache.set(snap.id, visibleNote(snap.id, snap.data() as CloudObject | undefined)?.typeId ?? null);
       }
       return linkIds.map((lid) => cache.get(lid));
     }
@@ -309,13 +458,12 @@ export function createNotesService(db: Firestore, appUrl: URL) {
         const end = shiftDay(utcToday(), 1);
         const logRefs = Array.from({ length: AI_CONTEXT_DAYS + 1 }, (_, i) => notes.doc(aiLogId(shiftDay(end, -i))));
         const [handbookSnap, ...logSnaps] = await db.getAll(notes.doc(HANDBOOK_ID), ...logRefs);
-        const handbook = decode(HANDBOOK_ID, handbookSnap.data() as CloudObject | undefined);
+        const handbook = visibleNote(HANDBOOK_ID, handbookSnap.data() as CloudObject | undefined);
         const nextTime = [];
         let waiting = 0;
         const recentLogs = [];
         for (const snap of logSnaps) {
-          let log: Obj | null;
-          try { log = decode(snap.id, snap.data() as CloudObject | undefined); } catch { continue; }
+          const log = visibleNote(snap.id, snap.data() as CloudObject | undefined);
           if (!log || log.deletedAt) continue;
           if (recentLogs.length < 7) recentLogs.push({ id: log.id, date: log.dailyDate, url: link(appUrl, log.id) });
           for (const t of extractTasks(log.content, (key) => `[[${key}]]`)) {
@@ -328,7 +476,9 @@ export function createNotesService(db: Firestore, appUrl: URL) {
           'Notes you create go to the AI workspace. Changes to the user’s own notes stay in their space.',
           'When you finish a piece of work, record it once with log_ai_work. Put reports, drafts and scan results in AI documents (create_note with type_id "ai-doc"); do not scatter other notes.',
           'Items in next_time were left for you by earlier sessions: pick them up, and complete them with update_task when done.',
-          'Orbit’s To-do and Tasks pages come from to-dos inside notes: read them with list_tasks. The Routines page (recurring habits) is separate: read it with list_routines and check routines off with complete_routine.',
+          'Orbit’s To-do and Tasks pages come from to-dos inside notes: read them with list_tasks. The Routines page (recurring habits) is separate: read it with list_routines, check routines off with complete_routine, and add or change them with add_routine and update_routine.',
+          'Projects, people, books, ideas and meetings are notes with their own type and fields: list_types names them, search_notes with type_id finds them (for example type_id "project"), and update_note with props changes fields such as a project’s status.',
+          'The user can make notes and routines private in Orbit. Those are left out of every tool on purpose; do not try to work around it.',
           'Use add_ai_note with a note_id after changing a note, to say what you did and why. Use it without note_id for things every AI app should know. The user can read and edit all of this in Orbit.',
         ].join(' ');
         const ai_workspace = { next_time: nextTime.slice(0, 30), waiting_for_user: waiting, recent_logs: recentLogs };
@@ -338,7 +488,7 @@ export function createNotesService(db: Firestore, appUrl: URL) {
       case 'get_note': {
         const input = operations.get_note.input.parse(validation.data);
         const note = decode(input.note_id, (await notes.doc(input.note_id).get()).data() as CloudObject | undefined);
-        if (!note) throw new ApiError(404, 'Note not found.');
+        if (!note || hidden(note)) throw new ApiError(404, 'Note not found.');
         const rawTasks = extractTasks(note.content, (key) => `[[${key}]]`).slice(0, 100);
         const typeCache = new Map<string, string | null>([[note.id, note.typeId]]);
         const allLinkIds = [...new Set(rawTasks.flatMap((t) => (t.explicitKind ? [] : t.linkIds)))];
@@ -353,38 +503,41 @@ export function createNotesService(db: Firestore, appUrl: URL) {
             linkedTypes: t.linkIds.map((lid) => typeCache.get(lid)),
           }),
         }));
-        return { ...await summary(note, appUrl), ai_notes: publicAiNotes(note), ...textPage(docText(note.content, (key) => `[[${key}]]`), input.offset), tasks };
+        return { ...await summary(note, appUrl), ...noteDetails(note), ai_notes: publicAiNotes(note), ...textPage(docText(note.content, (key) => `[[${key}]]`), input.offset), tasks };
       }
       case 'search_notes': {
         const input = operations.search_notes.input.parse(validation.data);
         if (input.from_date && input.to_date && input.from_date > input.to_date) throw new ApiError(400, 'The start date must precede the end date.');
-        let query = notes.orderBy('updatedAt', 'desc').orderBy(FieldPath.documentId(), 'desc');
-        if (input.cursor) {
-          const [stamp, key] = cursorDecode(input.cursor);
-          query = query.startAfter(stamp, key);
-        }
-        const scanLimit = 40;
-        const batch = await query.limit(scanLimit).get();
         const terms = normalize(input.query).trim().split(/\s+/u).filter(Boolean);
         const matches = [];
-        let consumed = 0;
-        for (const item of batch.docs) {
-          consumed += 1;
-          let note: Obj | null;
-          try { note = decode(item.id, item.data() as CloudObject); } catch { continue; }
-          if (!note || !!note.deletedAt !== input.in_trash || (input.type_id && input.type_id !== note.typeId)) continue;
-          if (input.space && spaceOf(note) !== input.space) continue;
-          const day = note.dailyDate ?? new Date(note.updatedAt).toISOString().slice(0, 10);
-          if ((input.from_date && day < input.from_date) || (input.to_date && day > input.to_date)) continue;
-          const body = docText(note.content);
-          const haystack = normalize([note.title, body, ...note.tags].join('\n'));
-          if (!terms.every((term) => haystack.includes(term))) continue;
-          matches.push({ ...await summary(note, appUrl), preview: body.slice(0, 500) });
-          if (matches.length === input.limit) break;
+        const scanLimit = 40;
+        let resume = input.cursor ? cursorDecode(input.cursor) : null;
+        // Look through up to 200 notes per call, so a type or date filter does not come back as an empty first page.
+        for (let round = 0; round < 5; round++) {
+          let query = notes.orderBy('updatedAt', 'desc').orderBy(FieldPath.documentId(), 'desc');
+          if (resume) query = query.startAfter(resume[0], resume[1]);
+          const batch = await query.limit(scanLimit).get();
+          for (const [index, item] of batch.docs.entries()) {
+            const note = visibleNote(item.id, item.data() as CloudObject);
+            if (note && !!note.deletedAt === input.in_trash && (!input.type_id || input.type_id === note.typeId) &&
+              (!input.space || spaceOf(note) === input.space)) {
+              const day = note.dailyDate ?? new Date(note.updatedAt).toISOString().slice(0, 10);
+              const body = docText(note.content);
+              const haystack = normalize([note.title, body, ...note.tags].join('\n'));
+              if ((!input.from_date || day >= input.from_date) && (!input.to_date || day <= input.to_date) && terms.every((term) => haystack.includes(term))) {
+                matches.push({ ...await summary(note, appUrl), ...noteDetails(note), preview: body.slice(0, 500) });
+              }
+            }
+            if (matches.length === input.limit) {
+              const more = index + 1 < batch.size || batch.size === scanLimit;
+              return { notes: matches, next_cursor: more ? cursorEncode(item.get('updatedAt'), item.id) : null };
+            }
+          }
+          const last = batch.docs.at(-1);
+          if (batch.size < scanLimit || !last) return { notes: matches, next_cursor: null };
+          resume = [last.get('updatedAt'), last.id, 0];
         }
-        const last = batch.docs[consumed - 1];
-        const more = consumed < batch.size || batch.size === scanLimit;
-        return { notes: matches, next_cursor: more && last ? cursorEncode(last.get('updatedAt'), last.id) : null };
+        return { notes: matches, next_cursor: cursorEncode(resume![0], resume![1]) };
       }
       case 'list_tasks': {
         const input = operations.list_tasks.input.parse(validation.data);
@@ -399,8 +552,7 @@ export function createNotesService(db: Firestore, appUrl: URL) {
           if (resume) query = resume[2] ? query.startAt(resume[0], resume[1]) : query.startAfter(resume[0], resume[1]);
           const batch = await query.limit(40).get();
           for (const [index, row] of batch.docs.entries()) {
-            let note: Obj | null;
-            try { note = decode(row.id, row.data() as CloudObject); } catch { continue; }
+            const note = visibleNote(row.id, row.data() as CloudObject);
             if (!note || note.deletedAt || note.syncConflictOf) continue;
             typeCache.set(note.id, note.typeId);
             const tasks = extractTasks(note.content);
@@ -439,12 +591,12 @@ export function createNotesService(db: Firestore, appUrl: URL) {
       }
       case 'list_routines': {
         const input = operations.list_routines.input.parse(validation.data);
-        const rows = await db.collection('users').doc(actor.uid).collection('meta').get();
+        const rows = await meta.get();
         const routines = sortRoutines(rows.docs.flatMap((row) => {
           if (!isRoutineMetaKey(row.id)) return [];
           try {
             const routine = decodeRoutine(row.id, row.data() as CloudObject);
-            return routine ? [routine] : [];
+            return routine && !hidden(routine) ? [routine] : [];
           } catch { return []; }
         }));
         const listed = routines
@@ -453,25 +605,61 @@ export function createNotesService(db: Firestore, appUrl: URL) {
           .filter((r) => !input.due_only || r.due);
         return { date: input.date, routines: listed, url: routinesLink(appUrl) };
       }
+      case 'list_types': {
+        const [typeRows, collectionRows] = await Promise.all([
+          db.collection('users').doc(actor.uid).collection('types').get(),
+          db.collection('users').doc(actor.uid).collection('collections').get(),
+        ]);
+        const types = new Map(BUILTIN_TYPES.map((t) => [t.id, t]));
+        for (const row of typeRows.docs) {
+          const record = row.data() as CloudObject;
+          if (record.deleted) { types.delete(row.id); continue; }
+          const type = decodeType(row.id, record);
+          if (type) types.set(type.id, type);
+        }
+        const folders = new Map<string, { id: string; name: string }[]>();
+        for (const row of collectionRows.docs) {
+          try {
+            const record = row.data() as CloudObject;
+            const folder = record.json && !record.deleted ? JSON.parse(record.json) as CollectionRec : null;
+            if (!folder?.id || folder.deletedAt || !types.has(folder.typeId)) continue;
+            folders.set(folder.typeId, [...folders.get(folder.typeId) ?? [], { id: folder.id, name: folder.name }]);
+          } catch { /* skip unreadable folders */ }
+        }
+        return {
+          types: [...types.values()].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+            .map((t) => ({ ...publicType(t), collections: folders.get(t.id) ?? [] })),
+        };
+      }
       case 'list_changes': {
         const input = operations.list_changes.input.parse(validation.data);
-        let query = changes.orderBy('created_at', 'desc').orderBy(FieldPath.documentId(), 'desc');
-        if (input.before) {
-          const [stamp, key] = cursorDecode(input.before);
-          query = query.startAfter(stamp, key);
+        let resume = input.before ? cursorDecode(input.before) : null;
+        const shown: Change[] = [];
+        // Changes about private notes or routines are left out, so look a few pages ahead to fill this one.
+        for (let round = 0; round < 5; round++) {
+          let query = changes.orderBy('created_at', 'desc').orderBy(FieldPath.documentId(), 'desc');
+          if (resume) query = query.startAfter(resume[0], resume[1]);
+          const batch = await query.limit(input.limit + 1).get();
+          const entries = batch.docs.slice(0, input.limit).map((entry) => entry.data() as Change);
+          const visible = await changeVisible(entries);
+          for (const [index, entry] of entries.entries()) {
+            if (!visible[index]) continue;
+            shown.push(entry);
+            if (shown.length === input.limit) {
+              const more = index + 1 < entries.length || batch.size > input.limit;
+              return { changes: shown.map((c) => publicChange(c, appUrl)), next_cursor: more ? cursorEncode(entry.created_at, entry.id) : null };
+            }
+          }
+          const last = entries.at(-1);
+          if (batch.size <= input.limit || !last) return { changes: shown.map((c) => publicChange(c, appUrl)), next_cursor: null };
+          resume = [last.created_at, last.id, 0];
         }
-        const batch = await query.limit(input.limit + 1).get();
-        const entries = batch.docs.slice(0, input.limit).map((entry) => entry.data() as Change);
-        const last = entries.at(-1);
-        return {
-          changes: entries.map((entry) => publicChange(entry, appUrl)),
-          next_cursor: batch.size > input.limit && last ? cursorEncode(last.created_at, last.id) : null,
-        };
+        return { changes: shown.map((c) => publicChange(c, appUrl)), next_cursor: cursorEncode(resume![0], resume![1]) };
       }
       case 'get_change': {
         const input = operations.get_change.input.parse(validation.data);
         const change = (await changes.doc(input.change_id).get()).data() as Change | undefined;
-        if (!change) throw new ApiError(404, 'Change not found.');
+        if (!change || !(await changeVisible([change]))[0]) throw new ApiError(404, 'Change not found.');
         if (change.routine_id) {
           const previous = change.before_json ? JSON.parse(change.before_json) as RoutineRec : null;
           return { ...publicChange(change, appUrl), before: previous ? {
@@ -499,46 +687,72 @@ export function createNotesService(db: Firestore, appUrl: URL) {
     // Routines live in the meta collection, not in notes, so they have their own write path.
     const undoTarget = operation === 'undo_change'
       ? (await changes.doc((validation.data as { change_id: string }).change_id).get()).data() as Change | undefined : undefined;
-    if (operation === 'complete_routine' || undoTarget?.routine_id) {
-      const metaCollection = db.collection('users').doc(actor.uid).collection('meta');
+    if (operation === 'complete_routine' || operation === 'add_routine' || operation === 'update_routine' || undoTarget?.routine_id) {
+      const newRoutineId = randomUUID();
+      const day = (validation.data as { date?: string }).date ?? utcToday();
       const result = await db.runTransaction(async (tx) => {
         await checkGrant(tx);
         const existingChange = (await tx.get(changeRef)).data() as Change | undefined;
+        if (existingChange && existingChange.request_hash !== requestHash) throw new ApiError(409, 'This request ID was already used for a different operation.');
         let undone: Change | undefined;
         if (operation === 'undo_change') {
           undone = (await tx.get(changes.doc(undoTarget!.id))).data() as Change | undefined;
           if (!undone?.routine_id) throw new ApiError(404, 'Change not found.');
+          if (!actor.seesPrivate && undone.before_json && isPrivate(JSON.parse(undone.before_json))) throw new ApiError(404, 'Change not found.');
         }
-        const routineId = undone?.routine_id ?? (validation.data as { routine_id: string }).routine_id;
-        const routineRef = metaCollection.doc(routineMetaKey(routineId));
-        const before = decodeRoutine(routineRef.id, (await tx.get(routineRef)).data() as CloudObject | undefined);
-        if (existingChange) {
-          if (existingChange.request_hash !== requestHash) throw new ApiError(409, 'This request ID was already used for a different operation.');
-          return { record: existingChange, routine: before };
-        }
-        if (!before) throw new ApiError(404, 'Routine not found. Use list_routines for the ids.');
-        const now = Math.max(Date.now(), before.updatedAt + 1);
-        let after: RoutineRec;
-        if (undone) {
-          if (String(before.updatedAt) !== undone.resulting_version) throw new ApiError(409, 'The routine has changed since that change. Check it in Orbit instead.');
-          after = { ...JSON.parse(undone.before_json!) as RoutineRec, updatedAt: now };
-        } else {
-          const args = operations.complete_routine.input.parse(validation.data);
-          const countsFor = routineDateFor(before, args.date);
-          if (isRoutineDoneForDate(before, countsFor) === args.done) return { record: null, routine: before };
-          after = toggleRoutineForDate(before, countsFor, now);
+        const routineId = existingChange?.routine_id ?? undone?.routine_id
+          ?? (operation === 'add_routine' ? newRoutineId : (validation.data as { routine_id: string }).routine_id);
+        const routineRef = meta.doc(routineMetaKey(routineId));
+        const stored = decodeRoutine(routineRef.id, (await tx.get(routineRef)).data() as CloudObject | undefined);
+        const before = stored && !hidden(stored) ? stored : null;
+        if (existingChange) return { record: existingChange, routine: before };
+        if (stored && !before) throw new ApiError(404, undone ? 'Change not found.' : 'Routine not found. Use list_routines for the ids.');
+        if (!before && operation !== 'add_routine') throw new ApiError(404, 'Routine not found. Use list_routines for the ids.');
+        const now = Math.max(Date.now(), (before?.updatedAt ?? 0) + 1);
+        let after: RoutineRec | null;
+        switch (operation) {
+          case 'undo_change': {
+            if (String(before!.updatedAt) !== undone!.resulting_version) throw new ApiError(409, 'The routine has changed since that change. Check it in Orbit instead.');
+            // Undoing an added routine removes it; otherwise the earlier copy comes back, keeping whether it is private now.
+            const previous = undone!.before_json ? JSON.parse(undone!.before_json) as RoutineRec : null;
+            after = previous && normalizeRoutine({ ...previous, private: isPrivate(before), updatedAt: now });
+            break;
+          }
+          case 'add_routine': {
+            const args = operations.add_routine.input.parse(validation.data);
+            const order = (await tx.get(meta)).docs.filter((row) => isRoutineMetaKey(row.id) && !row.get('deleted')).length;
+            const base: RoutineRec = {
+              id: routineId, title: args.title, cadence: args.cadence, timeSlot: 'anytime', contextId: null,
+              completions: {}, order, createdAt: now, updatedAt: now,
+            };
+            after = routineFrom(base, { ...args, space: args.space ?? 'me' }, now);
+            break;
+          }
+          case 'update_routine': {
+            const args = operations.update_routine.input.parse(validation.data);
+            if (String(before!.updatedAt) !== args.version) throw new ApiError(409, 'The routine has changed. Read it again with list_routines before editing.');
+            const { request_id: _request, routine_id: _id, version: _version, date: _date, ...fields } = args;
+            if (!Object.values(fields).some((v) => v !== undefined)) throw new ApiError(400, 'Supply a routine change.');
+            after = routineFrom(before!, fields, now);
+            break;
+          }
+          default: {
+            const args = operations.complete_routine.input.parse(validation.data);
+            const countsFor = routineDateFor(before!, args.date);
+            if (isRoutineDoneForDate(before!, countsFor) === args.done) return { record: null, routine: before };
+            after = toggleRoutineForDate(before!, countsFor, now);
+          }
         }
         const record: Change = {
-          id: input.request_id, note_id: routineRef.id, routine_id: routineId, title: after.title, action: operation, actor: actor.name,
-          created_at: now, before_json: JSON.stringify(before), resulting_version: String(now), request_hash: requestHash,
+          id: input.request_id, note_id: routineRef.id, routine_id: routineId, title: (after ?? before!).title, action: operation, actor: actor.name,
+          created_at: now, before_json: before ? JSON.stringify(before) : null, resulting_version: String(now), request_hash: requestHash,
           ...(undone ? { undone_change_id: undone.id } : {}),
         };
-        tx.set(routineRef, { json: JSON.stringify(after), updatedAt: now, deleted: false });
+        tx.set(routineRef, after ? { json: JSON.stringify(after), updatedAt: now, deleted: false } : { updatedAt: now, deleted: true });
         tx.create(changeRef, record);
         return { record, routine: after };
       });
-      const day = operation === 'complete_routine' ? (validation.data as { date: string }).date : null;
-      const routine = result.routine && day ? publicRoutine(result.routine, day) : null;
+      const routine = result.routine && operation !== 'undo_change' ? publicRoutine(result.routine, day) : null;
       if (!result.record) return { changed: false, routine, url: routinesLink(appUrl) };
       return { ...publicChange(result.record, appUrl), changed: true, routine };
     }
@@ -558,6 +772,7 @@ export function createNotesService(db: Firestore, appUrl: URL) {
       if (operation === 'undo_change') {
         undone = (await tx.get(changes.doc(args.change_id!))).data() as Change | undefined;
         if (!undone) throw new ApiError(404, 'Change not found.');
+        if (!actor.seesPrivate && undone.before_json && isPrivate(JSON.parse(undone.before_json))) throw new ApiError(404, 'Change not found.');
       }
       const noteId = undone?.note_id ?? args.note_id
         ?? (operation === 'add_ai_note' ? HANDBOOK_ID
@@ -566,6 +781,12 @@ export function createNotesService(db: Firestore, appUrl: URL) {
       const noteRef = notes.doc(noteId);
       const snapshot = await tx.get(noteRef);
       const before = decode(noteId, snapshot.data() as CloudObject | undefined);
+      // A private note is out of reach: to an AI it does not exist, and nothing may be written over it.
+      if (before && hidden(before)) {
+        if (undone) throw new ApiError(404, 'Change not found.');
+        if (args.note_id) throw new ApiError(404, 'Note not found.');
+        throw new ApiError(403, 'The user made this note private in Orbit, so AI apps cannot open or change it.');
+      }
       const startsHandbook = operation === 'add_ai_note' && noteId === HANDBOOK_ID;
       const startsDay = operation === 'append_daily_note' || operation === 'log_ai_work';
       if (!before && operation !== 'create_note' && !startsDay && !startsHandbook) throw new ApiError(404, 'Note not found.');
@@ -573,14 +794,15 @@ export function createNotesService(db: Firestore, appUrl: URL) {
       // Notes a write links to must exist, so the log and AI documents never point at nothing.
       const linked = operation === 'log_ai_work' ? (validation.data as { notes: string[] }).notes
         : operation === 'create_note' ? (validation.data as { related_notes?: string[] }).related_notes ?? [] : [];
-      if (linked.length) {
-        const unique = [...new Set(linked)];
+      async function checkLinked(ids: string[]) {
+        if (!ids.length) return;
+        const unique = [...new Set(ids)];
         const found = await tx.getAll(...unique.map((nid) => notes.doc(nid)));
-        const missing = unique.filter((_, i) => {
-          try { return !decode(unique[i], found[i].data() as CloudObject | undefined); } catch { return true; }
-        });
+        const missing = unique.filter((nid, i) => !visibleNote(nid, found[i].data() as CloudObject | undefined));
         if (missing.length) throw new ApiError(404, 'These notes were not found: ' + missing.join(', ') + '.');
       }
+      await checkLinked(linked);
+      const typeOf = async (typeId: string) => decodeType(typeId, (await tx.get(db.collection('users').doc(actor.uid).collection('types').doc(typeId))).data() as CloudObject | undefined);
       if (before?.syncConflictOf) throw new ApiError(409, 'Resolve this sync conflict in Orbit before making AI changes to it.');
       const expected = undone?.resulting_version ?? args.version;
       if (expected && (!before || await version(before) !== expected)) throw new ApiError(409, 'The note has changed. Read its latest version before editing, or review the change in Orbit.');
@@ -595,10 +817,10 @@ export function createNotesService(db: Firestore, appUrl: URL) {
           const typeId = args.type_id ?? 'page';
           if (typeId === 'daily') throw new ApiError(400, 'Use append_daily_note to create a daily note.');
           if (typeId === AI_LOG_TYPE) throw new ApiError(400, 'Use log_ai_work to write in the AI log.');
-          const typeRecord = (await tx.get(db.collection('users').doc(actor.uid).collection('types').doc(typeId))).data();
-          // The AI workspace's own types are built in, so they work before the app has synced them.
-          const type = typeRecord && !typeRecord.deleted && typeRecord.json ? JSON.parse(typeRecord.json) as ObjType : AI_TYPES.find((t) => t.id === typeId) ?? null;
+          // Built-in types work before the app has synced them.
+          const type = await typeOf(typeId);
           if (!type && typeId !== 'page') throw new ApiError(404, 'This note type has not synced to Orbit.');
+          if (args.props && typeId === AI_DOC_TYPE) throw new ApiError(400, 'AI documents take status and related_notes instead of props.');
           const inAi = (args.space ?? 'ai') === 'ai';
           if (typeId === AI_DOC_TYPE) {
             if (!inAi) throw new ApiError(400, 'AI documents live in the AI workspace. Move one to the user’s space in Orbit once it is adopted.');
@@ -610,6 +832,11 @@ export function createNotesService(db: Firestore, appUrl: URL) {
             after = makeNote(noteId, typeId, args.title, now, null, type?.defaultTemplate, inAi);
           }
           if (args.text) after.content = appendText(after.content, args.text);
+          if (args.props) {
+            const fields = applyProps(type, after.props, args.props);
+            await checkLinked(fields.linked);
+            after.props = fields.props;
+          }
           break;
         }
         case 'log_ai_work': {
@@ -636,7 +863,13 @@ export function createNotesService(db: Firestore, appUrl: URL) {
         case 'update_note': {
           const args = operations.update_note.input.parse(validation.data);
           const replacement = args.replace_text;
-          after = { ...before!, title: args.title ?? before!.title,
+          let fields = before!.props ?? {};
+          if (args.props) {
+            const applied = applyProps(await typeOf(before!.typeId), fields, args.props);
+            await checkLinked(applied.linked.filter((nid) => nid !== before!.id));
+            fields = applied.props;
+          }
+          after = { ...before!, title: args.title ?? before!.title, props: fields,
             content: replacement ? replaceText(before!.content, replacement.from, replacement.to)
               : args.insert_text ? insertText(before!.content, args.insert_text.anchor, args.insert_text.text, args.insert_text.position)
               : args.replace_body !== undefined ? replaceBody(before!.content, args.replace_body) : before!.content };
@@ -685,9 +918,17 @@ export function createNotesService(db: Firestore, appUrl: URL) {
           if (!before!.deletedAt) throw new ApiError(409, 'This note is already active.');
           after = { ...before!, deletedAt: null };
           break;
-        case 'undo_change':
-          after = undone!.before_json ? JSON.parse(undone!.before_json) as Obj : { ...before!, deletedAt: now };
+        case 'undo_change': {
+          // The earlier copy comes back, but whether the note is private stays as the user set it now.
+          const previous = undone!.before_json ? JSON.parse(undone!.before_json) as Obj : null;
+          if (previous) {
+            delete previous.private;
+            after = { ...previous, ...(isPrivate(before) ? { private: true } : {}) };
+          } else {
+            after = { ...before!, deletedAt: now };
+          }
           break;
+        }
       }
       after.updatedAt = now;
       after.tags = extractTags(after.content);

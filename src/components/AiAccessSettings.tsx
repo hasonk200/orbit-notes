@@ -9,7 +9,13 @@ import { aiService as service, manage, readConsentRequestId } from '../sync/aiSe
 import { SettingsSection } from './SettingsSection';
 import { ensureHandbook } from './aiHandbook';
 import { useOpen } from '../store/pane';
-import { BookOpen } from 'lucide-react';
+import { BookOpen, Lock, LockOpen } from 'lucide-react';
+import { displayTitle, useData } from '../store/dataStore';
+import { objPath } from '../store/pane';
+import { isPrivate } from '../lib/privacy';
+import { setNotePrivate } from '../db/indexers';
+import { updateRoutine } from '../lib/routines';
+import { typeLabel } from '../lib/typeLabels';
 
 type Connection = {
   id: string; name: string; kind: 'mcp' | 'api'; scopes: string[]; createdAt?: number; expiresAt: number; revokedAt: number | null;
@@ -23,12 +29,14 @@ type ChangeDetail = Change & { before: { title: string; text: string; next_offse
 const actions = {
   create_note: 'Created note', append_daily_note: 'Appended to daily note', append_to_note: 'Appended to note',
   update_note: 'Edited note', add_task: 'Added task', update_task: 'Updated task', complete_routine: 'Updated routine',
+  add_routine: 'Added routine', update_routine: 'Edited routine',
   trash_note: 'Moved note to Trash', restore_note: 'Restored note', undo_change: 'Undid change',
 } as const;
 
 const actionIcon: Record<keyof typeof actions, React.ReactNode> = {
   create_note: <FilePlus2 size={16} />, append_daily_note: <TextCursorInput size={16} />, append_to_note: <TextCursorInput size={16} />,
   update_note: <Pencil size={16} />, add_task: <ListPlus size={16} />, update_task: <ListTodo size={16} />, complete_routine: <Repeat size={16} />,
+  add_routine: <Repeat size={16} />, update_routine: <Repeat size={16} />,
   trash_note: <Trash2 size={16} />, restore_note: <RotateCcw size={16} />, undo_change: <Undo2 size={16} />,
 };
 
@@ -69,6 +77,56 @@ function HandbookBlock() {
       <button type="button" className="btn" onClick={async (e) => open(await ensureHandbook(tr), e)}>
         <BookOpen size={15} /> {tr('Open the AI handbook')}
       </button>
+    </div>
+  );
+}
+
+/** The private area: notes and routines the user locked, which no AI app can reach. */
+function PrivateBlock() {
+  const tr = useT();
+  const open = useOpen();
+  const objects = useData((s) => s.objects);
+  const types = useData((s) => s.types);
+  const routines = useData((s) => s.routines);
+  const notes = objects.filter((o) => isPrivate(o) && !o.deletedAt && !o.syncConflictOf);
+  const locked = routines.filter((r) => isPrivate(r));
+  const rows = [
+    ...notes.map((o) => {
+      const type = types.find((t) => t.id === o.typeId);
+      return { key: o.id, icon: o.icon || type?.icon || '📄', title: displayTitle(o, tr), meta: typeLabel(type, tr, 'Page'),
+        onOpen: (e: React.MouseEvent) => open(objPath(o.id), e), unlock: () => void setNotePrivate(o.id, false) };
+    }),
+    ...locked.map((r) => ({ key: 'routine-' + r.id, icon: r.icon || '🔁', title: r.title, meta: tr('Routine'),
+      onOpen: (e: React.MouseEvent) => open('/routines', e), unlock: () => void updateRoutine(r.id, { private: false }) })),
+  ];
+  return (
+    <div className="ai-block">
+      <div className="ai-block-head">
+        <Lock size={16} />
+        <h4>{tr('Private')}</h4>
+        <span className="ai-count">{rows.length}</span>
+      </div>
+      <p className="ai-help">{tr('AI apps can read and change everything else. Private notes and routines are left out of every AI tool: they cannot be searched, listed, read or changed. Lock a note with the lock button at its top, and a routine in its edit window.')}</p>
+      {rows.length === 0 ? (
+        <p className="ai-empty">{tr('Nothing is private yet.')}</p>
+      ) : (
+        <ul className="ai-list">
+          {rows.map((row) => (
+            <li key={row.key} className="ai-conn">
+              <span className="ai-avatar" aria-hidden="true">{row.icon}</span>
+              <div className="ai-conn-main">
+                <div className="ai-conn-name">
+                  <button type="button" className="ai-private-open" onClick={row.onOpen}>{row.title || tr('Untitled')}</button>
+                </div>
+                <div className="ai-conn-meta">{row.meta}</div>
+              </div>
+              <button type="button" className="ai-mini" title={tr('Share with AI again')} onClick={row.unlock}>
+                <LockOpen size={14} /> {tr('Unlock')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -127,9 +185,11 @@ function ConnectedAiSettings({ account, onCount }: { account: string; onCount: (
 
   return (
     <div className="ai-settings">
-      <p className="ai-lead">{tr('AI connections can access the notes synced to this Orbit account.')}</p>
+      <p className="ai-lead">{tr('AI connections can read and change everything synced to this Orbit account, except what you make private.')}</p>
 
       <HandbookBlock />
+
+      <PrivateBlock />
 
       <div className="ai-block">
         <div className="ai-block-head">
