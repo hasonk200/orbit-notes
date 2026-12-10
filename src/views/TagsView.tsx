@@ -1,12 +1,15 @@
 import { useT } from '../store/uiStore';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { Pencil, X } from 'lucide-react';
 import { useSpaceObjects, useTypeMap } from '../store/dataStore';
-import { useOpen } from '../store/pane';
+import { useOpen, usePane } from '../store/pane';
 import { ObjectRow } from '../components/ObjectCard';
 import { LiveSearchTable } from '../components/LiveSearchTable';
 import { db, uid } from '../db/schema';
+import { renameTag } from '../db/indexers';
 import { normalizeText } from '../lib/search';
-import { supertagFor } from '../lib/supertags';
+import { normalizeTagName, supertagFor } from '../lib/supertags';
+import { tagTaskKind } from '../lib/tagTasks';
 import { propertyLabel, typeLabel } from '../lib/typeLabels';
 import { useData } from '../store/dataStore';
 import { useUI } from '../store/uiStore';
@@ -57,6 +60,129 @@ function SupertagPanel({ tag }: { tag: string }) {
   );
 }
 
+/**
+ * The big `#tag` title on a tag page. Hovering it shades the words and shows a pencil;
+ * clicking turns it into an input for the new name (Enter or Save confirms, Esc cancels).
+ * Task tags (#待辦/#todo/#任務/#task) cannot be renamed: their name is the task kind itself.
+ */
+function TagTitle({ tag }: { tag: string }) {
+  const tr = useT();
+  const open = useOpen();
+  const { replace } = usePane();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(tag);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (tagTaskKind(tag)) {
+    return (
+      <h1>
+        <span className="tag-title-static">#{tag}</span>
+      </h1>
+    );
+  }
+
+  const start = () => {
+    setDraft(tag);
+    setError(null);
+    setEditing(true);
+  };
+  const cancel = () => {
+    setEditing(false);
+    setError(null);
+  };
+  const submit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (busy) return;
+    const next = normalizeTagName(draft);
+    if (!next) {
+      setError(tr('A tag name can’t be empty.'));
+      return;
+    }
+    if (next === normalizeTagName(tag)) {
+      cancel();
+      return;
+    }
+    setBusy(true);
+    try {
+      // A live-search block may ask for the old tag even when no note is titled with it;
+      // renameTag refuses onto a name already in use, so the check inside is authoritative.
+      const result = await renameTag(tag, draft);
+      if (!result.ok) {
+        setError(
+          result.reason === 'exists'
+            ? tr('There is already a tag called #{tag}.', { tag: next })
+            : result.reason === 'task-tag'
+              ? tr('That name is reserved for to-dos and project tasks.')
+              : tr('That tag no longer exists.'),
+        );
+        return;
+      }
+      setEditing(false);
+      if (result.changedObjects > 0) replace(`/tags/${encodeURIComponent(result.name)}`);
+      else open('/tags', null);
+    } catch {
+      setError(tr('Couldn’t rename the tag. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!editing) {
+    return (
+      <h1>
+        <button
+          type="button"
+          className="tag-title-btn"
+          title={tr('Click to rename #{tag}', { tag })}
+          aria-label={tr('Rename #{tag}', { tag })}
+          onClick={start}
+        >
+          #{tag}
+          <Pencil size={16} className="tag-title-pencil" aria-hidden="true" />
+        </button>
+      </h1>
+    );
+  }
+
+  return (
+    <div className="tag-rename">
+      <form className="tag-rename-form" onSubmit={submit}>
+        <span aria-hidden="true">#</span>
+        <input
+          autoFocus
+          value={draft}
+          disabled={busy}
+          aria-invalid={!!error}
+          aria-label={tr('New tag name')}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setError(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              cancel();
+            }
+          }}
+          onFocus={(e) => e.target.select()}
+        />
+        <button type="submit" className="btn small primary" disabled={busy || !normalizeTagName(draft)}>
+          {tr('Save')}
+        </button>
+        <button type="button" className="icon-btn tiny" title={tr('Cancel')} aria-label={tr('Cancel')} onClick={cancel} disabled={busy}>
+          <X size={14} />
+        </button>
+      </form>
+      {error && (
+        <p className="tag-rename-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function TagsView({ tag }: { tag?: string }) {
   const tr = useT();
   const objects = useSpaceObjects();
@@ -77,7 +203,7 @@ export function TagsView({ tag }: { tag?: string }) {
           <button type="button" className="btn-ghost" onClick={(e) => open('/tags', e)}>
             ← {tr('All tags')}
           </button>
-          <h1>#{tag}</h1>
+          <TagTitle tag={tag} />
           <p className="muted">{tr('{count} item(s)', { count: list.length })}</p>
         </header>
         <SupertagPanel tag={tag} />

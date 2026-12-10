@@ -4639,6 +4639,75 @@ span.olink-card {
   font-size: 14px;
   color: var(--text-2);
 }
+/* tag page title: hover shades the words and reveals the pencil; click turns it into an input */
+.tag-title-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px 2px 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: text;
+  text-align: left;
+  transition: background-color var(--dur-fast, 120ms) ease, color var(--dur-fast, 120ms) ease;
+}
+.tag-title-btn:hover {
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.tag-title-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.tag-title-pencil {
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity var(--dur-fast, 120ms) ease, color var(--dur-fast, 120ms) ease;
+}
+.tag-title-btn:hover .tag-title-pencil,
+.tag-title-btn:focus-visible .tag-title-pencil {
+  opacity: 1;
+}
+.tag-title-btn:hover .tag-title-pencil {
+  color: var(--text-2);
+}
+.tag-rename-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 480px;
+}
+.tag-rename-form > span {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+.tag-rename-form input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 600;
+}
+.tag-rename-form input:focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.tag-rename-error {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--danger);
+}
 
 /* ---------- Live search ---------- */
 .live-search-block {

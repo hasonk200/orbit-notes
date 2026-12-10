@@ -5,6 +5,7 @@ import { createServer } from 'vite';
 const vite = await createServer({ configFile: false, appType: 'custom', server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } });
 after(() => vite.close());
 const { collectTaggedItems, runLiveQuery, posAtPath, supertagTypes, normalizeTagName } = await vite.ssrLoadModule('/src/lib/supertags.ts');
+const { renameTagInDoc } = await vite.ssrLoadModule('/src/lib/content.ts');
 
 const tag = (name) => ({ type: 'tag', attrs: { name } });
 const para = (...content) => ({ type: 'paragraph', content });
@@ -52,6 +53,36 @@ test('live query filters by tag, text, field value and done, and sorts by a fiel
 test('supertag lookup and tag normalising', () => {
   assert.deepEqual(supertagTypes([bill, { ...bill, id: 'x', tag: null }], ['帳單']).map((t) => t.id), ['bill-type']);
   assert.equal(normalizeTagName('  #Bill Due '), 'bill-due');
+});
+
+test('renameTagInDoc rewrites tag nodes and live-search queries, leaving other tags and field values alone', () => {
+  const src = {
+    type: 'doc',
+    content: [
+      para({ type: 'text', text: '前言 ' }, tag('帳單'), { type: 'text', text: ' ' }, tag('其他')),
+      { type: 'bulletList', content: [
+        { type: 'listItem', attrs: { fields: { 'bill-type': { amount: 142.56 } } }, content: [
+          para({ type: 'text', text: 'PC 帳單 ' }, tag('帳單')),
+        ] },
+      ] },
+      { type: 'liveSearch', attrs: { query: { tag: '帳單', sort: 'amount' } } },
+      { type: 'liveSearch', attrs: { query: { tag: '其他' } } },
+    ],
+  };
+  const before = JSON.stringify(src);
+  const out = renameTagInDoc(src, '帳單', '工作備忘');
+  assert.equal(JSON.stringify(src), before, 'source doc must not be mutated');
+  const names = [];
+  const walk = (n) => {
+    if (n.type === 'tag' || n.type === 'liveSearch') names.push(n.type === 'tag' ? n.attrs?.name : n.attrs?.query?.tag);
+    (n.content ?? []).forEach(walk);
+  };
+  walk(out);
+  assert.deepEqual(names, ['工作備忘', '其他', '工作備忘', '工作備忘', '其他']);
+  assert.equal(out.content[2].attrs.query.sort, 'amount', 'other query keys stay put');
+  assert.equal(out.content[1].content[0].attrs.fields['bill-type'].amount, 142.56, 'field values stay under the same type id');
+  assert.equal(renameTagInDoc(src, '不存在', 'x'), null);
+  assert.equal(renameTagInDoc(src, '帳單', '帳單'), null);
 });
 
 test('posAtPath finds the document position of a nested block', () => {

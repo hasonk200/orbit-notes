@@ -1,7 +1,9 @@
 import { db, getMeta, setMeta, uid, type CollectionRec, type JSONContent, type LinkRec, type Obj, type ObjType, type TaskKind, type TaskPriority, type TaskRec, type TaskStatus } from './schema';
-import { assignTaskIds, emptyDoc, extractBlobIds, extractLinkIds, extractTags, extractTasks, patchTaskInDoc, patchTasksInDoc, removeTaskFromDoc, ungroupBlockInDoc, type TaskPatch } from '../lib/content';
+import { assignTaskIds, emptyDoc, extractBlobIds, extractLinkIds, extractTags, extractTasks, patchTaskInDoc, patchTasksInDoc, removeTaskFromDoc, renameTagInDoc, ungroupBlockInDoc, type TaskPatch } from '../lib/content';
+import { normalizeTagName } from '../lib/supertags';
 import { dailyTitle, toISODate } from '../lib/dates';
 import { classifyTaskKind } from '../lib/tasks';
+import { tagTaskKind } from '../lib/tagTasks';
 import { defaultTemplate } from '../lib/typeLabels';
 import { getT, useUI } from '../store/uiStore';
 import { AI_LOG_TYPE, aiLogId, aiLogTitle, spaceMark, spaceOf } from '../lib/spaces';
@@ -314,6 +316,51 @@ export async function toggleObjectCollection(objectId: string, collectionId: str
     const list = cur.collectionIds ?? [];
     const next = list.includes(collectionId) ? list.filter((c) => c !== collectionId) : [...list, collectionId];
     return { collectionIds: next };
+  });
+}
+
+export type RenameTagResult = { ok: true; name: string; changedObjects: number } | { ok: false; reason: 'empty' | 'exists' | 'task-tag' };
+
+/**
+ * Rename a tag everywhere it appears: every note's tag nodes (which re-derives `Obj.tags`),
+ * any live-search block asking for it, and the supertag type bound to it (retagging that
+ * type; if the new name already has its own unused supertag type, that empty shell is
+ * dropped). Refuses when another tag already has that name, and refuses task tags
+ * (#待辦/#todo/#任務/#task) whose name is the task kind itself. Runs in one transaction,
+ * so a failure leaves everything untouched.
+ */
+export async function renameTag(oldName: string, newNameRaw: string): Promise<RenameTagResult> {
+  const from = normalizeTagName(oldName);
+  const to = normalizeTagName(newNameRaw);
+  if (!to) return { ok: false, reason: 'empty' };
+  if (from === to) return { ok: true, name: to, changedObjects: 0 };
+  if (tagTaskKind(from) || tagTaskKind(to)) return { ok: false, reason: 'task-tag' };
+  return db.transaction('rw', db.objects, db.types, db.links, db.tasks, async () => {
+    const objects = await db.objects.toArray();
+    const types = await db.types.toArray();
+    const objectTags = new Set<string>();
+    for (const o of objects) for (const t of o.tags) objectTags.add(t.toLowerCase());
+    const oldType = types.find((t) => t.tag && String(t.tag).toLowerCase() === from);
+    if (!from || (!objectTags.has(from) && !oldType)) return { ok: false, reason: 'empty' } as RenameTagResult;
+    if (objectTags.has(to)) return { ok: false, reason: 'exists' } as RenameTagResult;
+
+    let changedObjects = 0;
+    for (const o of objects) {
+      const renamed = renameTagInDoc(o.content, from, to);
+      if (!renamed) continue;
+      const next: Obj = { ...o, content: renamed, tags: extractTags(renamed), updatedAt: Math.max(Date.now(), (o.updatedAt ?? 0) + 1) };
+      await db.objects.put(next);
+      await reindex(next);
+      changedObjects += 1;
+    }
+    const now = Date.now();
+    if (oldType) {
+      await db.types.put({ ...oldType, tag: to, name: oldType.name && String(oldType.name).toLowerCase() === from ? to : oldType.name, updatedAt: now });
+    }
+    // No note carries the new name yet, so a supertag type bound to it is an empty shell.
+    const targetType = types.find((t) => t.tag && String(t.tag).toLowerCase() === to);
+    if (targetType && targetType !== oldType) await db.types.delete(targetType.id);
+    return { ok: true, name: to, changedObjects } as RenameTagResult;
   });
 }
 
