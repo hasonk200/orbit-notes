@@ -1,4 +1,4 @@
-import { addDays, isToday as isDateToday, isYesterday as isDateYesterday } from 'date-fns';
+import { addDays } from 'date-fns';
 import {
   CalendarCheck,
   CalendarClock,
@@ -21,7 +21,7 @@ import { createTask, rescheduleTasks, updateTask, updateTasksStatus } from '../d
 import { displayTitle, useData, useObjMap, useSpaceObjects, useSpaceTasks, useTypeMap } from '../store/dataStore';
 import { objPath, useOpen } from '../store/pane';
 import { useT } from '../store/uiStore';
-import { relativeTime, shortDate, todayISO, toISODate } from '../lib/dates';
+import { dayBucket, relativeTime, shortDate, todayDate, todayISO, toISODate } from '../lib/dates';
 import { includesText } from '../lib/search';
 import { typeLabel } from '../lib/typeLabels';
 import { classifyTaskKind, parseQuickTaskInput, PRIO_MAP, PRIO_RANK, priorityChoices, resolveTaskStatus, STATUS_MAP, STATUS_RANK, statusChoices, TASK_STATUSES } from '../lib/tasks';
@@ -46,12 +46,6 @@ function readTab(): DashTab {
   return 'status';
 }
 
-function dayBucket(ts: number): 'Today' | 'Yesterday' | 'Earlier' {
-  const d = new Date(ts);
-  if (isDateToday(d)) return 'Today';
-  if (isDateYesterday(d)) return 'Yesterday';
-  return 'Earlier';
-}
 
 export function TasksView() {
   const tr = useT();
@@ -155,8 +149,8 @@ export function TasksView() {
   }, [allTasks, objMap, search, filterPrio, filterStatus, filterType, tr]);
 
   const today = todayISO();
-  const tomorrow = toISODate(addDays(new Date(), 1));
-  const nextWeekEnd = toISODate(addDays(new Date(), 7));
+  const tomorrow = toISODate(addDays(todayDate(), 1));
+  const nextWeekEnd = toISODate(addDays(todayDate(), 7));
 
   const byPrioThenDue = (a: TaskRec, b: TaskRec) =>
     (PRIO_RANK[a.priority ?? ''] ?? 3) - (PRIO_RANK[b.priority ?? ''] ?? 3) ||

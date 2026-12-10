@@ -3,7 +3,7 @@ import { addDays } from 'date-fns';
 import { ArrowLeftRight, BookOpen, CalendarDays, ChevronRight, CircleCheck, Search, Settings } from 'lucide-react';
 import type { Obj, TaskRec } from '../db/schema';
 import { getOrCreateAiLog, moveToSpace } from '../db/indexers';
-import { dateLabel, fromISODate, shortDate, toISODate, todayISO } from '../lib/dates';
+import { dateLabel, fromISODate, shortDate, toISODate, todayDate, todayISO } from '../lib/dates';
 import { AI_DOC_TYPE, AI_LOG_TYPE, aiDocStatus, aiLogEntries, daysSince, isStaleAiTodo, RECENT_LOG_DAYS, spaceOf, type AiDocStatus } from '../lib/spaces';
 import { displayTitle, useData, useObjMap, useTypeMap } from '../store/dataStore';
 import { objPath, useOpen } from '../store/pane';
@@ -168,8 +168,8 @@ export function AiHome() {
           />
           <button type="button" className="mh-today" onClick={() => openToday()}>
             <span className="mh-today-icon aiw-today-icon">
-              <span className="mh-today-month">{dateLabel(new Date(), tr, 'MMM', 'M月')}</span>
-              <span className="mh-today-day">{new Date().getDate()}</span>
+              <span className="mh-today-month">{dateLabel(todayDate(), tr, 'MMM', 'M月')}</span>
+              <span className="mh-today-day">{todayDate().getDate()}</span>
             </span>
             <span className="mh-today-text">
               <strong>{tr('Today’s AI log')}</strong>

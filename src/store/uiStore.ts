@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { resolveLanguage, translators, type Language } from '../lib/i18n';
 import type { Space } from '../db/schema';
+import { getDayStartHour, setDayStartHour } from '../lib/dates';
 
 export type Theme = 'light' | 'dark' | 'system';
 
@@ -75,6 +76,8 @@ interface UIState {
   paletteOpen: boolean;
   theme: Theme;
   language: Language;
+  /** Hours after midnight that still count as the day before (0–6, this device only). */
+  dayStartHour: number;
   space: Space;
   split: SplitState | null;
   typeEditor: string | null; // type id, or 'new'
@@ -86,6 +89,7 @@ interface UIState {
   setPalette: (v: boolean) => void;
   setTheme: (t: Theme) => void;
   setLanguage: (language: Language) => void;
+  setDayStartHour: (hour: number) => void;
   setSpace: (space: Space) => void;
   openSplit: (path: string) => void;
   splitGo: (path: string) => void;
@@ -104,6 +108,7 @@ export const useUI = create<UIState>((set, get) => ({
   paletteOpen: false,
   theme: readTheme(),
   language: readLanguage(),
+  dayStartHour: getDayStartHour(),
   space: readSpace(),
   split: null,
   typeEditor: null,
@@ -130,6 +135,10 @@ export const useUI = create<UIState>((set, get) => ({
     }
     document.documentElement.lang = language;
     set({ language });
+  },
+  setDayStartHour: (hour) => {
+    setDayStartHour(hour);
+    set({ dayStartHour: getDayStartHour() });
   },
   setSpace: (space) => {
     try {

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { askConfirm } from '../components/ConfirmDialog';
-import { Archive, Database, Download, FolderOpen, Keyboard, Monitor, Moon, Palette, RotateCcw, Sun, Upload } from 'lucide-react';
+import { Archive, Database, Download, FolderOpen, Keyboard, Monitor, Moon, Palette, RotateCcw, Sun, Sunrise, Upload } from 'lucide-react';
+import { MenuSelect } from '../components/MenuSelect';
 import { SettingsSection } from '../components/SettingsSection';
 import { downloadBackup, importBackupZip } from '../db/backup';
 import { backupToFolder, chooseBackupFolder, forgetBackupFolder, fsSupported, getBackupFolder } from '../db/fsSync';
 import { pruneOrphans, reindexAll } from '../db/indexers';
 import { db } from '../db/schema';
-import { relativeTime } from '../lib/dates';
+import { MAX_DAY_START_HOUR, relativeTime } from '../lib/dates';
 import { isChinese, localizeError } from '../lib/i18n';
 import { useData } from '../store/dataStore';
 import { useT, useUI, type Theme } from '../store/uiStore';
@@ -93,6 +94,7 @@ export function Settings() {
         </div>
       </SettingsSection>
 
+      <DayStartSettings />
       <AppInstallSettings />
       <CloudSyncSettings />
       <WebDavSyncSettings />
@@ -219,5 +221,28 @@ export function Settings() {
         </ul>
       </SettingsSection>
     </div>
+  );
+}
+
+/** "Day starts at": for people who stay up past midnight, the early hours can still count as the day before. */
+function DayStartSettings() {
+  const tr = useT();
+  const hour = useUI((s) => s.dayStartHour);
+  const setHour = useUI((s) => s.setDayStartHour);
+  const label = (h: number) => (h === 0 ? tr('Midnight (default)') : `${h}:00`);
+  const options = Array.from({ length: MAX_DAY_START_HOUR + 1 }, (_, h) => ({ value: String(h), label: label(h) }));
+  return (
+    <SettingsSection
+      id="day-start"
+      icon={<Sunrise size={18} />}
+      tone="#4bb3a8"
+      title={tr('Day starts at')}
+      summary={hour === 0 ? tr('Midnight') : tr('{time} · earlier hours count as the day before', { time: `${hour}:00` })}
+    >
+      <p className="muted small">
+        {tr('Before this time Orbit still treats it as the previous day: “today”, today’s to-dos, routine check-offs and today’s diary. Useful if you often work past midnight. Saved on this device only.')}
+      </p>
+      <MenuSelect look="field" label={tr('Day starts at')} value={String(hour)} options={options} onChange={(v) => setHour(Number(v))} />
+    </SettingsSection>
   );
 }

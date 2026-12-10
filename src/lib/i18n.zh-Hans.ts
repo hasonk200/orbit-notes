@@ -1000,4 +1000,9 @@ export const zhHans: Record<string, string> = {
   "Move to the left column": "移到左栏",
   "Move to the right column": "移到右栏",
   "Drag a block here": "把块拖到这里",
+  "Day starts at": "一天从几点开始",
+  "Midnight": "午夜 12 点",
+  "Midnight (default)": "午夜 12 点（默认）",
+  "{time} · earlier hours count as the day before": "{time} · 之前的时间仍算前一天",
+  "Before this time Orbit still treats it as the previous day: “today”, today’s to-dos, routine check-offs and today’s diary. Useful if you often work past midnight. Saved on this device only.": "在这个时间之前，Orbit 仍当作前一天：“今天”、今天的待办、例行任务打勾和今天的日记都算前一天。常常过了午夜才收工的话很好用。只保存在这部设备。",
 };
