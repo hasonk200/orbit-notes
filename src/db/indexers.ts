@@ -1,7 +1,7 @@
 import { db, getMeta, setMeta, uid, type CollectionRec, type JSONContent, type LinkRec, type Obj, type ObjType, type TaskKind, type TaskPriority, type TaskRec, type TaskStatus } from './schema';
 import { assignTaskIds, emptyDoc, extractBlobIds, extractLinkIds, extractTags, extractTasks, patchTaskInDoc, patchTasksInDoc, removeTaskFromDoc, renameTagInDoc, ungroupBlockInDoc, type TaskPatch } from '../lib/content';
 import { normalizeTagName } from '../lib/supertags';
-import { dailyTitle, toISODate } from '../lib/dates';
+import { dailyTitle, toISODate, todayISO } from '../lib/dates';
 import { classifyTaskKind } from '../lib/tasks';
 import { tagTaskKind } from '../lib/tagTasks';
 import { defaultTemplate } from '../lib/typeLabels';
@@ -449,7 +449,7 @@ export async function createTask(opts: {
   if (!cleanText) return null;
   const targetId = opts.targetObjectId && opts.targetObjectId !== '__today' ? opts.targetObjectId : null;
   // Without a target, the task goes to today's note of the space you are in.
-  const note = targetId ? await db.objects.get(targetId) : await getOrCreateDayNote(toISODate(new Date()));
+  const note = targetId ? await db.objects.get(targetId) : await getOrCreateDayNote(todayISO());
   if (!note) return null;
   const fresh = await db.objects.get(note.id);
   if (!fresh) return null;

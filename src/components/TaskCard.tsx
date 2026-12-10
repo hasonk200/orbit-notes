@@ -3,7 +3,7 @@ import { ArrowDownLeft, Calendar, CheckCircle2, ExternalLink, Flag, FolderOpen, 
 import { useRef, useState } from 'react';
 import type { TaskRec, TaskStatus } from '../db/schema';
 import { deleteTask, updateTask } from '../db/indexers';
-import { dateLabel, todayISO, toISODate } from '../lib/dates';
+import { dateLabel, todayDate, todayISO, toISODate } from '../lib/dates';
 import { NEXT_PRIO, PRIO_MAP, resolveTaskStatus, TASK_STATUSES } from '../lib/tasks';
 import { displayTitle, useActiveObjects, useObject, useTypeMap } from '../store/dataStore';
 import { objPath, useOpen } from '../store/pane';
@@ -44,9 +44,9 @@ export function TaskCard({
   const isToday = !!task.due && task.due === todayISO();
 
   const today = todayISO();
-  const tomorrow = toISODate(addDays(new Date(), 1));
-  const yesterday = toISODate(addDays(new Date(), -1));
-  const nextWeek = toISODate(addDays(new Date(), 7));
+  const tomorrow = toISODate(addDays(todayDate(), 1));
+  const yesterday = toISODate(addDays(todayDate(), -1));
+  const nextWeek = toISODate(addDays(todayDate(), 7));
 
   const formatCardDate = (iso: string) => {
     if (iso === today) return tr('Today');

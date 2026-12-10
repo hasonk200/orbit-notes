@@ -5,7 +5,7 @@ import { displayTitle, useData, useObjMap, useSpaceRoutines, useSpaceTasks, useS
 import { useT, useUI } from '../store/uiStore';
 import { objPath, useOpen, usePane } from '../store/pane';
 import { getOrCreateDayNote } from '../db/indexers';
-import { todayISO } from '../lib/dates';
+import { todayDate, todayISO } from '../lib/dates';
 import { spaceOf } from '../lib/spaces';
 import { classifyTaskKind } from '../lib/tasks';
 import { isRoutineDoneForDate, isRoutineDueOnDate, routineDateFor } from '../lib/routines';
@@ -35,6 +35,8 @@ export function Sidebar() {
   const routines = useSpaceRoutines();
   const pinned = useData((s) => s.pinned);
   const space = useUI((s) => s.space);
+  // Re-draw today's date and counts when the "Day starts at" setting changes.
+  useUI((s) => s.dayStartHour);
   const objMap = useObjMap();
   const { toggleSidebar, setPalette, theme, setTheme, setTypeEditor, newMenuOpen, setNewMenu } = useUI();
   const open = useOpen();
@@ -109,7 +111,7 @@ export function Sidebar() {
       <nav className="sb-nav">
         {/* One entry for the diary: it opens today's page (the calendar's other views are one tap away there). */}
         <NavItem
-          icon={<span className="nav-today">{new Date().getDate()}</span>}
+          icon={<span className="nav-today">{todayDate().getDate()}</span>}
           label={tr('Diary')}
           active={isCal}
           onClick={async (e) => {

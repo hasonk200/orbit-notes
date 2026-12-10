@@ -4,7 +4,7 @@ import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from 
 import { PluginKey } from '@tiptap/pm/state';
 import Suggestion from '@tiptap/suggestion';
 import { addDays } from 'date-fns';
-import { dailyTitle, parseQuickDate, shortDate, toISODate } from '../../lib/dates';
+import { dailyTitle, parseQuickDate, shortDate, toISODate, todayDate } from '../../lib/dates';
 import { useOpen } from '../../store/pane';
 import { runItem, suggestRender, type SuggestItem } from '../suggestStore';
 
@@ -65,7 +65,7 @@ const dateItems = ({ query, editor }: { query: string; editor: Editor }): Sugges
   const tr = getT();
   const inTask = !!enclosingTask(editor);
   const section = inTask ? 'Set due date' : 'Insert date';
-  const now = new Date();
+  const now = todayDate();
   const base: [string, string][] = [
     ['Today', toISODate(now)],
     ['Tomorrow', toISODate(addDays(now, 1))],

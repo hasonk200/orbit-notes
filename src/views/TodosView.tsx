@@ -1,4 +1,4 @@
-import { addDays, isToday as isDateToday, isYesterday as isDateYesterday } from 'date-fns';
+import { addDays } from 'date-fns';
 import {
   ArrowUpRight,
   CalendarClock,
@@ -19,7 +19,7 @@ import { displayTitle, useActiveObjects, useObjMap, useSpaceTasks, useTypeMap } 
 import { useT, useUI } from '../store/uiStore';
 import { useOpen } from '../store/pane';
 import { addQuickTodo } from '../components/quickTodo';
-import { relativeTime, todayISO, toISODate } from '../lib/dates';
+import { dayBucket, relativeTime, todayDate, todayISO, toISODate } from '../lib/dates';
 import { includesText } from '../lib/search';
 import { typeLabel } from '../lib/typeLabels';
 import { classifyTaskKind, PRIO_RANK, priorityChoices } from '../lib/tasks';
@@ -42,12 +42,6 @@ function readTodoTab(): TodoTab {
   return 'today';
 }
 
-function dayBucket(ts: number): 'Today' | 'Yesterday' | 'Earlier' {
-  const d = new Date(ts);
-  if (isDateToday(d)) return 'Today';
-  if (isDateYesterday(d)) return 'Yesterday';
-  return 'Earlier';
-}
 
 function PromoteButton({ task }: { task: TaskRec }) {
   const tr = useT();
@@ -148,8 +142,8 @@ export function TodosView() {
   };
 
   const today = todayISO();
-  const tomorrow = toISODate(addDays(new Date(), 1));
-  const nextWeekEnd = toISODate(addDays(new Date(), 7));
+  const tomorrow = toISODate(addDays(todayDate(), 1));
+  const nextWeekEnd = toISODate(addDays(todayDate(), 7));
 
   const allTodos = useMemo(() => {
     return tasks

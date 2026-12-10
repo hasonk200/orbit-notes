@@ -1017,6 +1017,11 @@ export const zhHant: Record<string, string> = {
   "Added to the {date} diary": "已加入 {date} 日記",
   "Added to the {date} AI log": "已加入 {date} AI 日誌",
   "Due {date}": "{date}到期",
+  "Day starts at": "一天從幾點開始",
+  "Midnight": "午夜 12 點",
+  "Midnight (default)": "午夜 12 點（預設）",
+  "{time} · earlier hours count as the day before": "{time} · 之前的時間仍算前一天",
+  "Before this time Orbit still treats it as the previous day: “today”, today’s to-dos, routine check-offs and today’s diary. Useful if you often work past midnight. Saved on this device only.": "在這個時間之前，Orbit 仍當作前一天：「今天」、今天的待辦、例行任務打勾和今天的日記都算前一天。常常過了午夜才收工的話很好用。只儲存在這部裝置。",
 };
 
 export function resolveLanguage(saved: string | null, preferred: readonly string[]): Language {
