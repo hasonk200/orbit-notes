@@ -628,6 +628,20 @@ export function RichEditor({
   );
 }
 
+/** A note that should open with the caret at its end: set just before opening it, good for a few seconds. */
+let caretAtEnd: { id: string; until: number } | null = null;
+export const openWithCaretAtEnd = (id: string) => void (caretAtEnd = { id, until: Date.now() + 3000 });
+function focusEndIfAsked(id: string, ed: Editor) {
+  if (caretAtEnd?.id !== id || Date.now() > caretAtEnd.until) return;
+  requestAnimationFrame(() => {
+    if (ed.isDestroyed) return;
+    // The end of the last line with text: the editor keeps an empty line after everything.
+    let pos = ed.state.doc.content.size;
+    ed.state.doc.descendants((n, p) => void (n.isTextblock && n.content.size && (pos = p + n.nodeSize - 1)));
+    ed.chain().focus().setTextSelection(pos).scrollIntoView().run();
+  });
+}
+
 /**
  * Editor bound to an object: debounced autosave, flush on leave,
  * and live reload when the object is changed elsewhere (Tasks view, split pane).
@@ -719,12 +733,17 @@ export function ObjectEditor({ obj, autofocus, placeholder }: { obj: Obj; autofo
       } catch {
         /* ignore */
       }
+      focusEndIfAsked(id, ed);
     }
   }, [obj.content]);
 
-  const onReady = useCallback((e: Editor) => {
-    editorRef.current = e;
-  }, []);
+  const onReady = useCallback(
+    (e: Editor) => {
+      editorRef.current = e;
+      focusEndIfAsked(id, e);
+    },
+    [id],
+  );
 
   return (
     <RichEditor

@@ -1,4 +1,5 @@
-import type { LinkRec, Obj, TaskRec } from '../db/schema';
+import type { JSONContent, LinkRec, Obj, TaskRec } from '../db/schema';
+import { assignTaskIds } from './content';
 
 /**
  * A workstation is an ordinary note shown as a dashboard: its cover becomes a banner with a
@@ -165,4 +166,55 @@ export function workstationNotes<T extends Pick<Obj, 'id' | 'typeId' | 'deletedA
     out.push(o);
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+// ---------- project diary: 「今日日記」 writes a section in the day's note ----------
+
+const plain = (n: JSONContent) => (n.content ?? []).map((c) => c.text ?? '').join('').trim();
+/** The blocks under a heading up to the next heading of the same or a higher level, as [start, end) indexes. */
+function sectionAt(blocks: JSONContent[], name: string): [number, number] | null {
+  const i = blocks.findIndex((b) => b.type === 'heading' && plain(b) === name.trim());
+  if (i < 0) return null;
+  const level = blocks[i].attrs?.level ?? 1;
+  const j = blocks.findIndex((b, k) => k > i && b.type === 'heading' && (b.attrs?.level ?? 1) <= level);
+  return [i, j < 0 ? blocks.length : j];
+}
+
+/** A project opts in with a 「日記範本」 heading: the blocks under it are the template. Null when it has none. */
+export function diaryTemplate(doc: JSONContent | undefined): JSONContent[] | null {
+  const blocks = doc?.content ?? [];
+  const s = sectionAt(blocks, '日記範本');
+  return s ? blocks.slice(s[0] + 1, s[1]) : null;
+}
+
+/** The day a shift belongs to: before 5 a.m. it is still the previous day's shift. */
+export function shiftDate(now: Date) {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getHours() < 5 ? 1 : 0));
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Add the project's section to a day's note (its title as a heading, a [[link]] to it, the template), or,
+ * when the section is there, a "- HH:MM " line at its end. Nothing is ever removed. atEnd: the new text is
+ * the last thing in the note, so the caret can go to the end.
+ */
+export function writeDiarySection(doc: JSONContent | undefined, project: { id: string; title: string }, template: JSONContent[], hhmm: string) {
+  const blocks = [...(doc?.content ?? [])];
+  const s = sectionAt(blocks, project.title);
+  if (!s) {
+    const empty = blocks.length === 1 && blocks[0].type === 'paragraph' && !blocks[0].content?.length;
+    const add = [
+      { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: project.title.trim() }] },
+      { type: 'paragraph', content: [{ type: 'objectLink', attrs: { id: project.id, display: 'inline' } }] },
+      ...(assignTaskIds({ type: 'doc', content: template }, true).content ?? []),
+    ];
+    return { doc: { ...doc, type: 'doc', content: [...(empty ? [] : blocks), ...add] }, atEnd: true };
+  }
+  const item = { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: `${hhmm} ` }] }] };
+  const last = blocks[s[1] - 1];
+  const atEnd = s[1] === blocks.length;
+  if (last.type === 'bulletList' && /^\d{1,2}:\d{2}$/.test(plain(last.content?.at(-1)?.content?.[0] ?? {}))) return { doc, atEnd };
+  if (last.type === 'bulletList') blocks[s[1] - 1] = { ...last, content: [...(last.content ?? []), item] };
+  else blocks.splice(s[1], 0, { type: 'bulletList', content: [item] });
+  return { doc: { ...doc, type: 'doc', content: blocks }, atEnd };
 }
