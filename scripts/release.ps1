@@ -53,13 +53,14 @@ try {
   if ($branch -ne 'main') {
     throw "Please run release from 'main' (currently on '$branch')."
   }
-  $dirty = git status --porcelain --untracked-files=no
+  # Untracked files too, so the checks run on committed code only: an unfinished test must not block a release.
+  $dirty = git status --porcelain
   if ($dirty) {
     if ($DryRun) {
-      Write-Host "[DRY-RUN] Uncommitted tracked changes detected (would auto-stash before releasing and restore afterward):`n$dirty" -ForegroundColor Yellow
+      Write-Host "[DRY-RUN] Uncommitted or untracked changes detected (would auto-stash before releasing and restore afterward):`n$dirty" -ForegroundColor Yellow
     } else {
-      Write-Host 'Stashing local uncommitted changes before release...' -ForegroundColor Yellow
-      git stash push -m 'orbit-release-auto-stash'
+      Write-Host 'Stashing local uncommitted and untracked changes before release...' -ForegroundColor Yellow
+      git stash push -u -m 'orbit-release-auto-stash'
       if ($LASTEXITCODE -ne 0) {
         throw 'Failed to stash local changes.'
       }

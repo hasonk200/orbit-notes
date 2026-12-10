@@ -193,28 +193,58 @@ export function shiftDate(now: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+const isEmptyLine = (b: JSONContent) => b.type === 'paragraph' && !b.content?.length;
+const linksTo = (b: JSONContent | undefined, id: string) =>
+  b?.type === 'paragraph' && (b.content ?? []).some((c) => c.type === 'objectLink' && c.attrs?.id === id);
+
+/** The project's collapsible block in a day's note: titled with the project, or opening with a [[link]] to it. */
+function diaryGroupAt(blocks: JSONContent[], project: { id: string; title: string }) {
+  return blocks.findIndex(
+    (b) => b.type === 'blockGroup' && (String(b.attrs?.title ?? '').trim() === project.title.trim() || linksTo(b.content?.[0], project.id)),
+  );
+}
+
+/** Put a "- HH:MM " line at blocks[end - 1] (or after it). False when an empty time line is already there. */
+function addTimeLine(blocks: JSONContent[], end: number, hhmm: string) {
+  const item = { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: `${hhmm} ` }] }] };
+  const last = blocks[end - 1];
+  if (last?.type === 'bulletList' && /^\d{1,2}:\d{2}$/.test(plain(last.content?.at(-1)?.content?.[0] ?? {}))) return false;
+  if (last?.type === 'bulletList') blocks[end - 1] = { ...last, content: [...(last.content ?? []), item] };
+  else blocks.splice(end, 0, { type: 'bulletList', content: [item] });
+  return true;
+}
+
 /**
- * Add the project's section to a day's note (its title as a heading, a [[link]] to it, the template), or,
- * when the section is there, a "- HH:MM " line at its end. Nothing is ever removed. atEnd: the new text is
- * the last thing in the note, so the caret can go to the end.
+ * Add the project's section to a day's note: a collapsible block titled with the project, holding a [[link]]
+ * to it and the template. When the section is there (that block, or an older heading section), add a
+ * "- HH:MM " line at its end; a folded block is opened so the line can be seen. Nothing is ever removed and
+ * the section is never added twice. atEnd: the new text is the last thing in the note, so the caret can go
+ * to the end.
  */
 export function writeDiarySection(doc: JSONContent | undefined, project: { id: string; title: string }, template: JSONContent[], hhmm: string) {
   const blocks = [...(doc?.content ?? [])];
+  const g = diaryGroupAt(blocks, project);
+  if (g >= 0) {
+    const group = blocks[g];
+    const inner = [...(group.content ?? [])];
+    const added = addTimeLine(inner, inner.length, hhmm);
+    const atEnd = blocks.slice(g + 1).every(isEmptyLine);
+    if (!added && !group.attrs?.collapsed) return { doc, atEnd };
+    blocks[g] = { ...group, attrs: { ...group.attrs, collapsed: false }, content: inner };
+    return { doc: { ...doc, type: 'doc', content: blocks }, atEnd };
+  }
   const s = sectionAt(blocks, project.title);
   if (!s) {
-    const empty = blocks.length === 1 && blocks[0].type === 'paragraph' && !blocks[0].content?.length;
-    const add = [
-      { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: project.title.trim() }] },
-      { type: 'paragraph', content: [{ type: 'objectLink', attrs: { id: project.id, display: 'inline' } }] },
-      ...(assignTaskIds({ type: 'doc', content: template }, true).content ?? []),
-    ];
+    const empty = blocks.length === 1 && isEmptyLine(blocks[0]);
+    const group = {
+      type: 'blockGroup',
+      attrs: { groupId: '', title: project.title.trim(), collapsed: false, groupTasks: true },
+      content: [{ type: 'paragraph', content: [{ type: 'objectLink', attrs: { id: project.id, display: 'inline' } }] }, ...template],
+    };
+    const add = assignTaskIds({ type: 'doc', content: [group] }, true).content ?? [];
     return { doc: { ...doc, type: 'doc', content: [...(empty ? [] : blocks), ...add] }, atEnd: true };
   }
-  const item = { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: `${hhmm} ` }] }] };
-  const last = blocks[s[1] - 1];
   const atEnd = s[1] === blocks.length;
-  if (last.type === 'bulletList' && /^\d{1,2}:\d{2}$/.test(plain(last.content?.at(-1)?.content?.[0] ?? {}))) return { doc, atEnd };
-  if (last.type === 'bulletList') blocks[s[1] - 1] = { ...last, content: [...(last.content ?? []), item] };
-  else blocks.splice(s[1], 0, { type: 'bulletList', content: [item] });
+  if (!addTimeLine(blocks, s[1], hhmm)) return { doc, atEnd };
   return { doc: { ...doc, type: 'doc', content: blocks }, atEnd };
 }
