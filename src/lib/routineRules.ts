@@ -29,6 +29,8 @@ export interface RoutineRec {
   timeSlot?: RoutineTimeSlot;
   contextId?: string | null;
   space?: Space;
+  /** Locked by the user: AI apps can never see or change it. Left off when unlocked. */
+  private?: boolean;
   /** ISO date `yyyy-MM-dd` -> completion timestamp (ms). */
   completions: Record<string, number>;
   order: number;
@@ -83,6 +85,24 @@ export function routineLeadDays(r: Pick<RoutineRec, 'cadence' | 'remindDaysBefor
   if (r.cadence !== 'monthly') return 0;
   const days = Math.floor(Number(r.remindDaysBefore) || 0);
   return Math.min(Math.max(days, 0), MAX_ROUTINE_LEAD_DAYS);
+}
+
+/** Tidy a routine after an edit: drop fields its cadence does not use and clamp the rest. Returns a new record. */
+export function normalizeRoutine(r: RoutineRec): RoutineRec {
+  const next: RoutineRec = { ...r };
+  if (next.cadence !== 'weekly') delete next.weekdays;
+  else next.weekdays = [...new Set(next.weekdays?.length ? next.weekdays : [1])].sort((a, b) => a - b);
+  if (next.cadence !== 'monthly') delete next.monthDay;
+  else next.monthDay = Math.min(31, Math.max(1, Math.floor(next.monthDay ?? 1)));
+  if (routineLeadDays(next)) next.remindDaysBefore = routineLeadDays(next);
+  else delete next.remindDaysBefore;
+  if (!next.notice) delete next.notice;
+  if (!next.note?.trim()) delete next.note;
+  else next.note = next.note.trim();
+  if (!next.icon) delete next.icon;
+  if (next.space !== 'ai') delete next.space;
+  if (next.private !== true) delete next.private;
+  return next;
 }
 
 /** The date of a monthly routine's day in the month `offset` months after the one containing `d`. */

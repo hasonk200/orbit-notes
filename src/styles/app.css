@@ -6737,6 +6737,31 @@ img.connect-logo {
   color: var(--accent-text);
   border: 1px solid var(--line);
 }
+/* Private notes: locked away from AI apps. */
+.space-chip.is-private {
+  border: 1px solid var(--line);
+  color: var(--text-2);
+}
+.icon-btn.is-on {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.icon-btn.is-on:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.ai-private-open {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 600;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-private-open:hover {
+  text-decoration: underline;
+}
 .palette-input input {
   min-width: 0;
 }
@@ -7907,6 +7932,11 @@ body.is-marquee-selecting * {
 }
 .routine-emoji {
   flex: none;
+}
+.routine-private {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
 }
 .routine-note {
   margin-top: 2px;

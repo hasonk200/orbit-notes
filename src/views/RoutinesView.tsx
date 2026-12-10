@@ -1,10 +1,12 @@
 import { askConfirm } from '../components/ConfirmDialog';
 import {
   BellRing,
+  Bot,
   CalendarClock,
   Check,
   CheckCircle2,
   Flame,
+  Lock,
   Pencil,
   Plus,
   Repeat,
@@ -14,6 +16,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { isPrivate } from '../lib/privacy';
 import { useMemo, useState } from 'react';
 import { MenuSelect } from '../components/MenuSelect';
 import { Modal } from '../components/Popover';
@@ -106,6 +109,7 @@ export function RoutinesView() {
   const [formMonthDay, setFormMonthDay] = useState<number>(1);
   const [formLead, setFormLead] = useState<number>(0);
   const [formNotice, setFormNotice] = useState(false);
+  const [formPrivate, setFormPrivate] = useState(false);
   const [formTimeSlot, setFormTimeSlot] = useState<RoutineTimeSlot>('anytime');
   const [formContextId, setFormContextId] = useState<string>('');
 
@@ -229,6 +233,7 @@ export function RoutinesView() {
     setFormMonthDay(1);
     setFormLead(0);
     setFormNotice(false);
+    setFormPrivate(false);
     setFormTimeSlot('anytime');
     setFormContextId('');
     setModalOpen(true);
@@ -244,6 +249,7 @@ export function RoutinesView() {
     setFormMonthDay(r.monthDay ?? 1);
     setFormLead(routineLeadDays(r));
     setFormNotice(Boolean(r.notice));
+    setFormPrivate(isPrivate(r));
     setFormTimeSlot(r.timeSlot ?? 'anytime');
     setFormContextId(r.contextId ?? '');
     setModalOpen(true);
@@ -262,6 +268,7 @@ export function RoutinesView() {
         monthDay: formCadence === 'monthly' ? formMonthDay : undefined,
         remindDaysBefore: formCadence === 'monthly' ? formLead : undefined,
         notice: formNotice,
+        private: formPrivate,
         timeSlot: formTimeSlot,
         contextId: formContextId || null,
       });
@@ -275,6 +282,7 @@ export function RoutinesView() {
         monthDay: formCadence === 'monthly' ? formMonthDay : undefined,
         remindDaysBefore: formCadence === 'monthly' ? formLead : undefined,
         notice: formNotice,
+        private: formPrivate,
         timeSlot: formTimeSlot,
         contextId: formContextId || null,
       });
@@ -317,6 +325,11 @@ export function RoutinesView() {
           <div className="task-row-text routine-title-line">
             {r.icon && <span className="routine-emoji">{r.icon}</span>}
             <span>{r.title}</span>
+            {isPrivate(r) && (
+              <span className="routine-private" title={tr('Private: AI apps cannot see or change it.')}>
+                <Lock size={12} aria-label={tr('Private')} />
+              </span>
+            )}
           </div>
           {r.note && <div className="routine-note muted small">{r.note}</div>}
           {ctxObj && (
@@ -739,6 +752,22 @@ export function RoutinesView() {
                 {tr(formNotice
                   ? 'Tap “Got it” once you have seen it. It does not count toward progress, and it goes away after its day.'
                   : 'Check it off when done. Monthly ones stay on your list until you do.')}
+              </p>
+            </div>
+
+            <div className="routine-modal-field">
+              <span>{tr('AI apps')}</span>
+              <div className="segmented small" role="radiogroup" aria-label={tr('AI apps')}>
+                {([false, true] as const).map((p) => (
+                  <button key={String(p)} type="button" role="radio" aria-checked={formPrivate === p} className={formPrivate === p ? 'active' : ''} onClick={() => setFormPrivate(p)}>
+                    {p ? <Lock size={14} /> : <Bot size={14} />} {tr(p ? 'Private' : 'AI can help')}
+                  </button>
+                ))}
+              </div>
+              <p className="muted small routine-kind-help">
+                {tr(formPrivate
+                  ? 'AI apps cannot see, check off or change this routine.'
+                  : 'Connected AI apps can see this routine, check it off and change it for you.')}
               </p>
             </div>
 

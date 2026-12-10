@@ -1,5 +1,5 @@
 import type { JSONContent, ObjType, PropertyDef } from '../db/schema';
-import { BUILTIN_TYPES } from '../db/seed';
+import { BUILTIN_TYPES } from './builtinTypes';
 import type { Translate } from './i18n';
 
 const defaults = new Map(BUILTIN_TYPES.map((type) => [type.id, type]));

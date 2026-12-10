@@ -60,6 +60,8 @@ export interface Obj {
   aiNotes?: AiNote[];
   /** 'ai' puts the note in the AI workspace. Left off for the user's own space. */
   space?: Space;
+  /** Locked by the user: AI apps can never list, search, read or change it. Left off when unlocked. */
+  private?: boolean;
 }
 
 /** "Waiting for you" (the user should check) or "AI next time" (left for the next AI session). */
