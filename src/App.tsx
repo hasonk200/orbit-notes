@@ -10,6 +10,7 @@ import { SuggestPopup } from './components/SuggestPopup';
 import { TypeEditorModal } from './components/TypeEditorModal';
 import { BackupBanner } from './components/BackupBanner';
 import { ConfirmHost } from './components/ConfirmDialog';
+import { ToastHost } from './components/Toast';
 import { activateTabAt, closeTab, cycleTab, openTab, tabBack, tabForward, tabGo, tabPath, tabReplace, useTabs, activeTab } from './store/tabs';
 import { UpdateNotice } from './components/AppInstall';
 import { getOrCreateDayNote } from './db/indexers';
@@ -191,6 +192,7 @@ export default function App() {
         <SuggestPopup />
         <BackupBanner />
         <ConfirmHost />
+        <ToastHost />
         <UpdateNotice />
       </div>
     </PaneContext.Provider>

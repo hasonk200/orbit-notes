@@ -109,11 +109,27 @@ export async function readBackupZip(file: Blob) {
   return { meta, types, collections, objects, tasks, blobs };
 }
 
-/** Replace data and rebuild derived indexes only after the full archive is validated. */
+/**
+ * Device settings a restore keeps: the backup folder and the WebDAV account (they aren't in backups).
+ * `webdavBase` (what this device last agreed with the WebDAV folder) is dropped on purpose, see below.
+ */
+const KEPT_ON_RESTORE = ['backupDirHandle', 'webdavConfig'];
+
+/**
+ * Replace data and rebuild derived indexes only after the full archive is validated.
+ *
+ * Restoring also forgets what this device last agreed with the cloud (`objectSyncBases` for every
+ * account, and `webdavBase`). Otherwise sync reads every difference as "edited or deleted here" and
+ * pushes it: notes missing from the backup were deleted in the cloud and older backup versions
+ * overwrote newer cloud ones, on every device. Without that record, a difference becomes a merge:
+ * notes only in the cloud come back, notes only in the backup are uploaded, and where both differ
+ * the cloud version stays and the backup's version is kept as a conflict copy. Nothing in the cloud
+ * is deleted or overwritten. Pause syncing around this call (see `restoreBackup` in sync/restore).
+ */
 export async function importBackupZip(file: Blob) {
   const { meta, types, collections, objects, tasks, blobs } = await readBackupZip(file);
-  await db.transaction('rw', [db.meta, db.types, db.collections, db.objects, db.links, db.tasks, db.blobs], async () => {
-    const handle = await db.meta.get('backupDirHandle');
+  await db.transaction('rw', [db.meta, db.types, db.collections, db.objects, db.links, db.tasks, db.blobs, db.objectSyncBases], async () => {
+    const kept = (await db.meta.bulkGet(KEPT_ON_RESTORE)).filter((m): m is MetaRec => !!m);
     await Promise.all([
       db.meta.clear(),
       db.types.clear(),
@@ -122,9 +138,10 @@ export async function importBackupZip(file: Blob) {
       db.links.clear(),
       db.tasks.clear(),
       db.blobs.clear(),
+      db.objectSyncBases.clear(),
     ]);
     await db.meta.bulkPut(meta.filter((m) => !LOCAL_META_KEYS.has(m.key)));
-    if (handle) await db.meta.put(handle);
+    if (kept.length) await db.meta.bulkPut(kept);
     await db.meta.put({ key: 'schemaVersion', value: SCHEMA_VERSION });
     await db.types.bulkPut(types);
     await db.collections.bulkPut(collections);

@@ -6,7 +6,46 @@ import { translators, type Language, type Translate } from './i18n';
 const dateLocale = (language: Language) => (language === 'zh-Hans' ? zhCN : language === 'zh-Hant' ? zhTW : undefined);
 
 export const toISODate = (d: Date) => format(d, 'yyyy-MM-dd');
-export const todayISO = () => toISODate(new Date());
+/** "Day starts at": hours after midnight that still count as the previous day (night shifts). Kept on this device. */
+export const MAX_DAY_START_HOUR = 6;
+const DAY_START_KEY = 'orbit-day-start';
+const validHour = (v: unknown) => {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 0 && n <= MAX_DAY_START_HOUR ? n : 0;
+};
+let dayStartHour = (() => {
+  try {
+    return typeof localStorage === 'undefined' ? 0 : validHour(localStorage.getItem(DAY_START_KEY));
+  } catch {
+    return 0;
+  }
+})();
+export const getDayStartHour = () => dayStartHour;
+export function setDayStartHour(hour: number) {
+  dayStartHour = validHour(hour);
+  try {
+    if (dayStartHour) localStorage.setItem(DAY_START_KEY, String(dayStartHour));
+    else localStorage.removeItem(DAY_START_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** The date `now` belongs to (local midnight): before `startHour` it is still the previous day. */
+export function logicalDay(now = new Date(), startHour = dayStartHour) {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getHours() < startHour ? 1 : 0));
+}
+/** Today under the "Day starts at" setting. Use this (not `new Date()`) for anything that decides "today". */
+export const todayDate = () => logicalDay();
+export const todayISO = () => toISODate(todayDate());
+
+/** Which "done" group a completion time falls in, by the same day boundary as today. */
+export function dayBucket(ts: number): 'Today' | 'Yesterday' | 'Earlier' {
+  const iso = toISODate(logicalDay(new Date(ts)));
+  if (iso === todayISO()) return 'Today';
+  if (iso === toISODate(addDays(todayDate(), -1))) return 'Yesterday';
+  return 'Earlier';
+}
 export const fromISODate = (s: string) => parseISO(s);
 
 export function dateLabel(date: Date, t: Translate, enPattern: string, zhPattern = enPattern) {
@@ -29,13 +68,13 @@ export function shortDate(iso?: string | null, t = translators.en) {
   if (!isValid(d)) return iso;
   const today = todayISO();
   if (iso === today) return t('Today');
-  if (iso === toISODate(addDays(new Date(), 1))) return t('Tomorrow');
-  if (iso === toISODate(addDays(new Date(), -1))) return t('Yesterday');
-  return d.getFullYear() === new Date().getFullYear() ? dateLabel(d, t, 'MMM d', 'M月d日') : dateLabel(d, t, 'MMM d, yyyy', 'yyyy年M月d日');
+  if (iso === toISODate(addDays(todayDate(), 1))) return t('Tomorrow');
+  if (iso === toISODate(addDays(todayDate(), -1))) return t('Yesterday');
+  return d.getFullYear() === todayDate().getFullYear() ? dateLabel(d, t, 'MMM d', 'M月d日') : dateLabel(d, t, 'MMM d, yyyy', 'yyyy年M月d日');
 }
 
 /** Accept relative date shortcuts in English and Chinese, as well as calendar dates. */
-export function parseQuickDate(q: string, now = new Date()): string | null {
+export function parseQuickDate(q: string, now = todayDate()): string | null {
   const s = q.normalize('NFKC').trim().toLowerCase();
   if (!s) return null;
   if (['today', 'tod', '今天', '今日'].includes(s)) return toISODate(now);

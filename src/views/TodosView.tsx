@@ -1,4 +1,4 @@
-import { addDays, isToday as isDateToday, isYesterday as isDateYesterday } from 'date-fns';
+import { addDays } from 'date-fns';
 import {
   ArrowUpRight,
   CalendarClock,
@@ -14,13 +14,15 @@ import {
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import type { TaskPriority, TaskRec } from '../db/schema';
-import { createTask, rescheduleTasks, updateTask } from '../db/indexers';
+import { rescheduleTasks, updateTask } from '../db/indexers';
 import { displayTitle, useActiveObjects, useObjMap, useSpaceTasks, useTypeMap } from '../store/dataStore';
-import { useT } from '../store/uiStore';
-import { relativeTime, todayISO, toISODate } from '../lib/dates';
+import { useT, useUI } from '../store/uiStore';
+import { useOpen } from '../store/pane';
+import { addQuickTodo } from '../components/quickTodo';
+import { dayBucket, relativeTime, todayDate, todayISO, toISODate } from '../lib/dates';
 import { includesText } from '../lib/search';
 import { typeLabel } from '../lib/typeLabels';
-import { classifyTaskKind, parseQuickTaskInput, PRIO_RANK, priorityChoices } from '../lib/tasks';
+import { classifyTaskKind, PRIO_RANK, priorityChoices } from '../lib/tasks';
 import { collapseTaskGroups, countCollapsedEntries, type TaskListEntry } from '../lib/taskGroups';
 import { TaskBundleCard } from '../components/TaskBundleCard';
 import { TaskRow } from '../components/TaskRow';
@@ -40,12 +42,6 @@ function readTodoTab(): TodoTab {
   return 'today';
 }
 
-function dayBucket(ts: number): 'Today' | 'Yesterday' | 'Earlier' {
-  const d = new Date(ts);
-  if (isDateToday(d)) return 'Today';
-  if (isDateYesterday(d)) return 'Yesterday';
-  return 'Earlier';
-}
 
 function PromoteButton({ task }: { task: TaskRec }) {
   const tr = useT();
@@ -124,6 +120,8 @@ export function TodosView() {
   const tr = useT();
   const tasks = useSpaceTasks();
   const objMap = useObjMap();
+  const space = useUI((s) => s.space);
+  const open = useOpen();
 
   const [tab, setTabState] = useState<TodoTab>(readTodoTab);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -144,8 +142,8 @@ export function TodosView() {
   };
 
   const today = todayISO();
-  const tomorrow = toISODate(addDays(new Date(), 1));
-  const nextWeekEnd = toISODate(addDays(new Date(), 7));
+  const tomorrow = toISODate(addDays(todayDate(), 1));
+  const nextWeekEnd = toISODate(addDays(todayDate(), 7));
 
   const allTodos = useMemo(() => {
     return tasks
@@ -240,20 +238,21 @@ export function TodosView() {
   }, [filtered, tr, allTodos]);
 
   const submitQuickAdd = async () => {
-    const parsed = parseQuickTaskInput(draft);
-    if (!parsed.text) return;
-    const defaultDue = parsed.due ?? (quickDue || (tab === 'today' ? today : null));
-    await createTask({
-      text: parsed.text,
-      targetObjectId: '__today',
-      kind: 'todo',
-      status: 'open',
-      due: defaultDue,
-      priority: parsed.priority ?? (quickPrio || null),
+    const added = await addQuickTodo(draft, {
+      tr,
+      space,
+      open,
+      defaultDue: quickDue || (tab === 'today' ? today : null),
+      priority: quickPrio || null,
     });
+    if (!added) return;
     setDraft('');
     setQuickDue('');
     setQuickPrio('');
+    // Show the tab the new to-do lands in, so it doesn't seem to vanish.
+    const lands: TodoTab = !added.due ? 'anytime' : added.due <= today ? 'today' : 'upcoming';
+    if (tab !== lands) setTab(lands);
+    if (search) setSearch('');
   };
 
   const TABS: { id: TodoTab; label: string; icon: React.ReactNode; badge?: number }[] = [

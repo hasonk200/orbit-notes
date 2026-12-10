@@ -51,6 +51,8 @@ let transport: DavTransport | null = null;
 let running: Promise<void> | null = null;
 let again = false;
 let applying = false;
+/** True while a backup restore replaces local data: no sync may start meanwhile. */
+let paused = false;
 let timer = 0;
 let poll = 0;
 
@@ -352,7 +354,7 @@ export function syncWebDav(): Promise<void> {
 }
 
 function scheduleSync(delay = DEBOUNCE) {
-  if (!config || applying) return;
+  if (!config || applying || paused) return;
   window.clearTimeout(timer);
   timer = window.setTimeout(() => void syncWebDav().catch(() => {}), delay);
 }
@@ -385,6 +387,20 @@ export async function disconnectWebDav() {
   window.clearTimeout(timer);
   await db.meta.delete(WEBDAV_CONFIG_KEY);
   setState({ status: 'off', config: null, error: null, lastSyncAt: null });
+}
+
+/**
+ * Hold syncing while a backup restore replaces local data: waits for a sync that is already running,
+ * and returns a function that starts syncing again.
+ */
+export async function pauseWebDav(): Promise<() => void> {
+  paused = true;
+  window.clearTimeout(timer);
+  await running?.catch(() => {});
+  return () => {
+    paused = false;
+    scheduleSync(0);
+  };
 }
 
 let installed = false;

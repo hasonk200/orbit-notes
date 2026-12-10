@@ -3,7 +3,7 @@ import { addDays } from 'date-fns';
 import { useT, useUI } from '../store/uiStore';
 import { useData, useObjMap, useSpaceTasks } from '../store/dataStore';
 import { AI_LOG_TYPE, spaceOf } from '../lib/spaces';
-import { toISODate, todayISO } from '../lib/dates';
+import { toISODate, todayDate, todayISO } from '../lib/dates';
 import { useOpen } from '../store/pane';
 import { useIsMobile } from '../mobile/useIsMobile';
 import { MiniCalendar } from './MiniCalendar';
@@ -15,7 +15,7 @@ export function UpcomingTasks() {
   const tasks = useSpaceTasks();
   const objMap = useObjMap();
   const today = todayISO();
-  const week = toISODate(addDays(new Date(), 7));
+  const week = toISODate(addDays(todayDate(), 7));
   const list = tasks
     .filter((t) => !t.done && t.due && t.due <= week && t.text.trim() && objMap.has(t.objectId) && !objMap.get(t.objectId)?.deletedAt)
     .sort((a, b) => (a.due! < b.due! ? -1 : 1))

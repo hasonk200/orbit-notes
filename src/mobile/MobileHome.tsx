@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { BookOpen, CalendarDays, Check, ChevronRight, CircleCheck, Hash, Monitor, Moon, Network, Plus, Repeat, Settings, SquareCheckBig, Sun, Trash } from 'lucide-react';
 import { getOrCreateDaily } from '../db/indexers';
-import { dateLabel, todayISO } from '../lib/dates';
+import { dateLabel, todayDate, todayISO } from '../lib/dates';
 import { isRoutineDoneForDate, isRoutineDueOnDate, routineDateFor } from '../lib/routines';
 import { spaceOf } from '../lib/spaces';
 import { classifyTaskKind } from '../lib/tasks';
@@ -100,7 +100,7 @@ export function MobileHome() {
   const typeOf = (id: string) => types.find((t) => t.id === id);
   const nextTheme = theme === 'light' ? 'dark' : theme === 'dark' ? 'system' : 'light';
   const themeLabel = { light: tr('Light'), dark: tr('Dark'), system: tr('System') };
-  const now = new Date();
+  const now = todayDate();
 
   const openToday = async () => {
     await getOrCreateDaily(todayISO());

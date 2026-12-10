@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { askConfirm } from '../components/ConfirmDialog';
-import { Archive, Database, Download, FolderOpen, Keyboard, Monitor, Moon, Palette, RotateCcw, Sun, Upload } from 'lucide-react';
+import { Archive, Database, Download, FolderOpen, Keyboard, Monitor, Moon, Palette, RotateCcw, Sun, Sunrise, Upload } from 'lucide-react';
+import { MenuSelect } from '../components/MenuSelect';
 import { SettingsSection } from '../components/SettingsSection';
-import { downloadBackup, importBackupZip } from '../db/backup';
+import { downloadBackup } from '../db/backup';
+import { restoreBackup } from '../sync/restore';
+import { useSync } from '../sync/state';
+import { useWebDav } from '../sync/webdav';
 import { backupToFolder, chooseBackupFolder, forgetBackupFolder, fsSupported, getBackupFolder } from '../db/fsSync';
 import { pruneOrphans, reindexAll } from '../db/indexers';
 import { db } from '../db/schema';
-import { relativeTime } from '../lib/dates';
+import { MAX_DAY_START_HOUR, relativeTime } from '../lib/dates';
 import { isChinese, localizeError } from '../lib/i18n';
 import { useData } from '../store/dataStore';
 import { useT, useUI, type Theme } from '../store/uiStore';
@@ -21,6 +25,9 @@ export function Settings() {
   const lastBackupAt = useData((s) => s.lastBackupAt);
   const objects = useData((s) => s.objects);
   const tasks = useData((s) => s.tasks);
+  // Restoring while syncing merges with the cloud instead of replacing it, so the dialog says so.
+  const cloudSyncOn = !!useSync((s) => s.user);
+  const webDavOn = !!useWebDav((s) => s.config);
   const [folder, setFolder] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -93,6 +100,7 @@ export function Settings() {
         </div>
       </SettingsSection>
 
+      <DayStartSettings />
       <AppInstallSettings />
       <CloudSyncSettings />
       <WebDavSyncSettings />
@@ -126,9 +134,18 @@ export function Settings() {
               const f = e.target.files?.[0];
               e.target.value = '';
               if (!f) return;
-              if (!(await askConfirm({ title: tr('Replace all data?'), message: tr('Importing replaces ALL current data with the backup. Export a backup first if unsure. Continue?'), items: [f.name], confirmLabel: tr('Import'), danger: true }))) return;
+              const syncing = cloudSyncOn || webDavOn;
+              const ok = syncing
+                ? await askConfirm({
+                    title: tr('Restore this backup while syncing?'),
+                    message: tr('Sync is on, so this also reaches your other devices. Orbit merges instead of replacing: nothing in the cloud is deleted or overwritten. Notes that exist only in the cloud come back here, notes only in the backup are uploaded, and where a note differs the cloud version stays and the backup’s version is saved as a conflict copy for you to compare. Export a backup first if unsure.'),
+                    items: [f.name],
+                    confirmLabel: tr('Restore and merge'),
+                  })
+                : await askConfirm({ title: tr('Replace all data?'), message: tr('Importing replaces ALL current data with the backup. Export a backup first if unsure. Continue?'), items: [f.name], confirmLabel: tr('Import'), danger: true });
+              if (!ok) return;
               void run(async () => {
-                const r = await importBackupZip(f);
+                const r = await restoreBackup(f);
                 return tr('Imported {objects} objects and {images} images.', { objects: r.objects, images: r.blobs });
               });
             }}
@@ -219,5 +236,28 @@ export function Settings() {
         </ul>
       </SettingsSection>
     </div>
+  );
+}
+
+/** "Day starts at": for people who stay up past midnight, the early hours can still count as the day before. */
+function DayStartSettings() {
+  const tr = useT();
+  const hour = useUI((s) => s.dayStartHour);
+  const setHour = useUI((s) => s.setDayStartHour);
+  const label = (h: number) => (h === 0 ? tr('Midnight (default)') : `${h}:00`);
+  const options = Array.from({ length: MAX_DAY_START_HOUR + 1 }, (_, h) => ({ value: String(h), label: label(h) }));
+  return (
+    <SettingsSection
+      id="day-start"
+      icon={<Sunrise size={18} />}
+      tone="#4bb3a8"
+      title={tr('Day starts at')}
+      summary={hour === 0 ? tr('Midnight') : tr('{time} · earlier hours count as the day before', { time: `${hour}:00` })}
+    >
+      <p className="muted small">
+        {tr('Before this time Orbit still treats it as the previous day: “today”, today’s to-dos, routine check-offs and today’s diary. Useful if you often work past midnight. Saved on this device only.')}
+      </p>
+      <MenuSelect look="field" label={tr('Day starts at')} value={String(hour)} options={options} onChange={(v) => setHour(Number(v))} />
+    </SettingsSection>
   );
 }

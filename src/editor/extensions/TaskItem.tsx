@@ -5,7 +5,7 @@ import { addDays } from 'date-fns';
 import { SupertagFields, useItemSupertags } from '../SupertagFields';
 import { useRef, useState } from 'react';
 import { uid, type TaskKind, type TaskPriority, type TaskStatus } from '../../db/schema';
-import { shortDate, todayISO, toISODate } from '../../lib/dates';
+import { shortDate, todayDate, todayISO, toISODate } from '../../lib/dates';
 import { PRIO_MAP, resolveTaskStatus, STATUS_MAP, TASK_PRIORITIES, TASK_STATUSES } from '../../lib/tasks';
 import { displayTitle, useActiveObjects, useData } from '../../store/dataStore';
 import { objPath, useOpen } from '../../store/pane';
@@ -58,8 +58,8 @@ function TaskItemView({ node, updateAttributes, editor }: ReactNodeViewProps) {
   const ctxType = ctxObj ? types.find((t) => t.id === ctxObj.typeId) : null;
 
   const today = todayISO();
-  const tomorrow = toISODate(addDays(new Date(), 1));
-  const nextWeek = toISODate(addDays(new Date(), 7));
+  const tomorrow = toISODate(addDays(todayDate(), 1));
+  const nextWeek = toISODate(addDays(todayDate(), 7));
 
   return (
     <NodeViewWrapper as="div" className={`task-item${supertags.length ? ' has-fields' : ''}`} data-checked={checked ? 'true' : 'false'}>
