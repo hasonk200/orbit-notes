@@ -1002,6 +1002,13 @@ export const zhHant: Record<string, string> = {
   "Nothing is private yet.": "目前還沒有私人內容。",
   "AI apps can read and change everything else. Private notes and routines are left out of every AI tool: they cannot be searched, listed, read or changed. Lock a note with the lock button at its top, and a routine in its edit window.": "AI 應用程式可以讀取和修改其他所有內容。私人的筆記和例行任務不會出現在任何 AI 工具裡：搜尋不到、列不出來、讀不到也改不了。筆記用上方的鎖頭按鈕上鎖，例行任務在編輯視窗裡上鎖。",
   "AI connections can read and change everything synced to this Orbit account, except what you make private.": "AI 連接可以讀取和修改此 Orbit 帳戶已同步的所有內容，你設為私人的除外。",
+  "Hide": "隱藏",
+  "Hidden blocks": "已隱藏的區塊",
+  "Show again": "重新顯示",
+  "Reset layout": "重設版面",
+  "Move to the left column": "移到左欄",
+  "Move to the right column": "移到右欄",
+  "Drag a block here": "把區塊拖到這裡",
 };
 
 export function resolveLanguage(saved: string | null, preferred: readonly string[]): Language {

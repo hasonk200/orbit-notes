@@ -23,6 +23,7 @@ import type { MenuAction } from '../mobile/BottomSheet';
 import { copyObjectLink } from '../mobile/copyLink';
 import { requestBlockSelect } from '../editor/blockSelectBus';
 import { WorkstationBanner, WorkstationBoard } from '../components/Workstation';
+import { isWorkstation, toggleWorkstation } from '../lib/workstation';
 
 function TitleInput({ id, value, autoFocus, disabled }: { id: string; value: string; autoFocus?: boolean; disabled?: boolean }) {
   const tr = useT();
@@ -156,9 +157,11 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
   const target = otherSpace(space);
   const moveLabel = tr(target === 'ai' ? 'Move to the AI workspace' : 'Move to my space');
   const move = () => void moveToSpace(obj.id, target);
-  const isWs = !!obj.workstation && !obj.deletedAt;
-  const wsLabel = tr(obj.workstation ? 'Turn off workstation view' : 'Show as workstation');
-  const toggleWs = () => void saveObject(obj.id, { workstation: obj.workstation ? null : { quote: '' } });
+  const wsOn = isWorkstation(obj);
+  const isWs = wsOn && !obj.deletedAt;
+  const wsLabel = tr(wsOn ? 'Turn off workstation view' : 'Show as workstation');
+  // Turning the view off keeps its quote and layout, so turning it back on looks the same.
+  const toggleWs = () => void saveObject(obj.id, (cur) => ({ workstation: toggleWorkstation(cur.workstation) }));
   const locked = isPrivate(obj);
   const lockLabel = tr(locked ? 'Share with AI again' : 'Make private (hidden from AI)');
   const toggleLock = () => void setNotePrivate(obj.id, !locked);
@@ -237,7 +240,7 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
           <span className="muted small">{tr('Edited {time}', { time: relativeTime(obj.updatedAt, tr) })}</span>
           <div className="spacer" />
           {!obj.deletedAt && (
-            <button type="button" className={`icon-btn${obj.workstation ? ' is-accent' : ''}`} title={wsLabel} aria-pressed={!!obj.workstation} onClick={toggleWs}>
+            <button type="button" className={`icon-btn${wsOn ? ' is-accent' : ''}`} title={wsLabel} aria-pressed={wsOn} onClick={toggleWs}>
               <LayoutDashboard size={16} />
             </button>
           )}
