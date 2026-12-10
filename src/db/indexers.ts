@@ -117,6 +117,11 @@ export async function createObject(typeId: string, init: Partial<Obj> = {}): Pro
   return obj;
 }
 
+/** Lock a note so AI apps can never see or change it, or unlock it again. */
+export async function setNotePrivate(id: string, locked: boolean) {
+  await saveObject(id, { private: locked });
+}
+
 export async function saveObject(id: string, patchOrFn: Partial<Obj> | ((cur: Obj) => Partial<Obj>)) {
   await db.transaction('rw', db.objects, db.links, db.tasks, db.types, async () => {
     const cur = await db.objects.get(id);
@@ -126,6 +131,8 @@ export async function saveObject(id: string, patchOrFn: Partial<Obj> | ((cur: Ob
     const next: Obj = { ...cur, ...patch, updatedAt: Date.now() };
     // My space is stored as no mark at all, so a note moved back is the same as one that never left.
     if (next.space !== 'ai') delete next.space;
+    // Unlocked is stored as no mark, like My space, so unlocking leaves the note as it was.
+    if (next.private !== true) delete next.private;
     if (patch.content) next.tags = extractTags(patch.content);
     await db.objects.put(next);
     if (patch.content || patch.props || patch.typeId) await reindex(next);

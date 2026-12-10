@@ -457,3 +457,231 @@ test('list_tasks looks past recent notes that have no tasks', { skip: !emulators
   assert.deepEqual(page.tasks.map((t: { text: string; note_id: string }) => [t.text, t.note_id]), [['交電費', note.note_id]]);
   assert.equal(page.next_cursor, null);
 });
+
+test('Projects and other typed notes: found past newer notes, with their types, fields and collections', { skip: !emulators }, async () => {
+  const user = await account();
+  const writer = (await manage(user.idToken, '/connections', { name: 'Claude', scope: 'write' }, 201)).token;
+  const reader = (await manage(user.idToken, '/connections', { name: 'Reader', scope: 'read' }, 201)).token;
+  const uid = db.collection('users').doc(user.localId);
+  const saved = async (noteId: string) => JSON.parse((await uid.collection('objects').doc(noteId).get()).data()!.json);
+
+  // A project made a while ago, then many newer notes: the first page of a type search still finds it.
+  const project = await api(writer, 'create_note', { ...write(), title: '🛍️ Black Friday', type_id: 'project', space: 'me', props: { status: 'Active', due: '2026-11-27' } });
+  assert.deepEqual((await saved(project.note_id)).props, { status: 'Active', due: '2026-11-27' });
+  const batch = db.batch();
+  const start = Date.now() + 1000;
+  for (let i = 0; i < 90; i++) {
+    const noteId = 'newer-' + i;
+    const updatedAt = start + i;
+    const obj = { id: noteId, typeId: 'page', title: 'Newer ' + i, icon: null, cover: null, props: {}, content: { type: 'doc', content: [{ type: 'paragraph' }] }, tags: [], createdAt: updatedAt, updatedAt, dailyDate: null, deletedAt: null };
+    batch.set(uid.collection('objects').doc(noteId), { json: JSON.stringify(obj), updatedAt, deleted: false });
+  }
+  await batch.commit();
+  const projects = await api(reader, 'search_notes', { type_id: 'project' });
+  assert.deepEqual(projects.notes.map((n: { id: string }) => n.id), [project.note_id]);
+  assert.equal(projects.next_cursor, null);
+  assert.deepEqual(projects.notes[0].props, { status: 'Active', due: '2026-11-27' });
+  const page = await api(reader, 'search_notes', { limit: 50 });
+  assert.equal(page.notes.length, 50);
+  const rest = await api(reader, 'search_notes', { limit: 50, cursor: page.next_cursor });
+  assert.equal(rest.notes.length, 41);
+  assert.equal(rest.next_cursor, null);
+
+  // Types, their fields and their collections.
+  await uid.collection('collections').doc('col-1').set({ json: JSON.stringify({ id: 'col-1', typeId: 'project', name: '購物', order: 0, createdAt: 1 }), updatedAt: 1, deleted: false });
+  const { types } = await api(reader, 'list_types', {});
+  const projectType = types.find((t: { id: string }) => t.id === 'project');
+  assert.deepEqual(projectType.fields.map((f: { key: string }) => f.key), ['status', 'start', 'due', 'people']);
+  assert.deepEqual(projectType.fields[0].options, ['Idea', 'Active', 'Paused', 'Done']);
+  assert.deepEqual(projectType.collections, [{ id: 'col-1', name: '購物' }]);
+  assert.ok(types.some((t: { id: string }) => t.id === 'ai-doc'));
+
+  // Fields can be read and changed, checked against the type.
+  const view = await api(reader, 'get_note', { note_id: project.note_id });
+  assert.equal(view.type_id, 'project');
+  assert.deepEqual(view.props, { status: 'Active', due: '2026-11-27' });
+  const person = await api(writer, 'create_note', { ...write(), title: 'Amy', type_id: 'person', space: 'me' });
+  await api(writer, 'update_note', { ...write(), note_id: project.note_id, version: view.version, props: { status: 'Busy' } }, 400);
+  await api(writer, 'update_note', { ...write(), note_id: project.note_id, version: view.version, props: { colour: 'red' } }, 400);
+  await api(writer, 'update_note', { ...write(), note_id: project.note_id, version: view.version, props: { due: 'tomorrow' } }, 400);
+  await api(writer, 'update_note', { ...write(), note_id: project.note_id, version: view.version, props: { people: ['missing-note'] } }, 404);
+  const changed = await api(writer, 'update_note', { ...write(), note_id: project.note_id, version: view.version, props: { status: 'Done', due: null, people: [person.note_id] } });
+  assert.deepEqual((await saved(project.note_id)).props, { status: 'Done', people: [person.note_id] });
+  await api(writer, 'undo_change', { ...write(), change_id: changed.id });
+  assert.deepEqual((await saved(project.note_id)).props, { status: 'Active', due: '2026-11-27' });
+});
+
+test('Routines can be added and changed by AI apps, and undone', { skip: !emulators }, async () => {
+  const user = await account();
+  const writer = (await manage(user.idToken, '/connections', { name: 'Claude', scope: 'write' }, 201)).token;
+  const reader = (await manage(user.idToken, '/connections', { name: 'Reader', scope: 'read' }, 201)).token;
+  const meta = db.collection('users').doc(user.localId).collection('meta');
+  const day = '2026-12-04';
+
+  await api(reader, 'add_routine', { ...write(), title: '喝水', cadence: 'daily' }, 403);
+  const retry = write();
+  const added = await api(writer, 'add_routine', { ...retry, title: '交信用卡', cadence: 'monthly', month_day: 7, remind_days_before: 3, icon: '💳', date: day });
+  assert.equal(added.routine.schedule, 'Monthly on day 7, reminder 3 days before');
+  assert.equal(added.routine.due, true);
+  assert.equal(added.routine.space, 'me');
+  assert.equal((await api(writer, 'add_routine', { ...retry, title: '交信用卡', cadence: 'monthly', month_day: 7, remind_days_before: 3, icon: '💳', date: day })).id, added.id);
+  const stored = JSON.parse((await meta.doc('routine-' + added.routine_id).get()).data()!.json);
+  assert.equal(stored.monthDay, 7);
+  assert.equal('weekdays' in stored, false);
+  assert.equal('space' in stored, false);
+
+  const listed = (await api(reader, 'list_routines', { date: day })).routines;
+  assert.deepEqual(listed.map((r: { title: string }) => r.title), ['交信用卡']);
+  await api(writer, 'update_routine', { ...write(), routine_id: added.routine_id, version: '1' }, 409);
+  await api(writer, 'update_routine', { ...write(), routine_id: added.routine_id, version: listed[0].version }, 400);
+  const updated = await api(writer, 'update_routine', { ...write(), routine_id: added.routine_id, version: listed[0].version, cadence: 'weekly', weekdays: [5, 1], title: '記帳', date: day });
+  assert.equal(updated.routine.schedule, 'Every Mon, Fri');
+  assert.equal(updated.routine.title, '記帳');
+  const after = JSON.parse((await meta.doc('routine-' + added.routine_id).get()).data()!.json);
+  assert.deepEqual(after.weekdays, [1, 5]);
+  assert.equal('monthDay' in after, false);
+  assert.equal('remindDaysBefore' in after, false);
+
+  await api(writer, 'undo_change', { ...write(), change_id: updated.id });
+  assert.equal((await api(reader, 'list_routines', { date: day })).routines[0].title, '交信用卡');
+  // An added routine can be undone while nothing changed it since: that removes it and leaves a tombstone the app syncs.
+  await api(writer, 'undo_change', { ...write(), change_id: added.id }, 409);
+  const extra = await api(writer, 'add_routine', { ...write(), title: '多餘的', cadence: 'weekends', space: 'ai' });
+  assert.equal(extra.routine.space, 'ai');
+  await api(writer, 'undo_change', { ...write(), change_id: extra.id });
+  assert.deepEqual((await api(reader, 'list_routines', { date: day })).routines.map((r: { title: string }) => r.title), ['交信用卡']);
+  assert.equal((await meta.doc('routine-' + extra.routine_id).get()).data()!.deleted, true);
+});
+
+test('Private notes and routines never reach AI apps, through any tool', { skip: !emulators }, async () => {
+  const user = await account();
+  const writer = (await manage(user.idToken, '/connections', { name: 'Claude', scope: 'write' }, 201)).token;
+  const reader = (await manage(user.idToken, '/connections', { name: 'Reader', scope: 'read' }, 201)).token;
+  const objects = db.collection('users').doc(user.localId).collection('objects');
+  const meta = db.collection('users').doc(user.localId).collection('meta');
+  const SECRET = '秘密暗號XYZZY';
+  const seen: unknown[] = [];
+  const ai = async (token: string, name: string, input: object, status = 200) => {
+    const body = await api(token, name, input, status);
+    seen.push(body);
+    return body;
+  };
+  const doc = (text: string) => ({ type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text }] },
+    { type: 'taskList', content: [{ type: 'taskItem', attrs: { checked: false, taskId: 'secret-task', due: '2026-12-05' }, content: [{ type: 'paragraph', content: [{ type: 'text', text: SECRET + ' 待辦' }] }] }] },
+  ] });
+  const put = async (obj: Record<string, unknown>) => {
+    const now = Date.now();
+    const note = { typeId: 'page', icon: null, cover: null, props: {}, tags: [], createdAt: now, updatedAt: now, dailyDate: null, deletedAt: null, ...obj };
+    await objects.doc(String(note.id)).set({ json: JSON.stringify(note), updatedAt: note.updatedAt, deleted: false });
+    return note;
+  };
+  const lock = async (noteId: string) => {
+    const stored = JSON.parse((await objects.doc(noteId).get()).data()!.json);
+    const now = Date.now() + 5;
+    await objects.doc(noteId).set({ json: JSON.stringify({ ...stored, private: true, updatedAt: now }), updatedAt: now, deleted: false });
+  };
+  const saved = async (noteId: string) => JSON.parse((await objects.doc(noteId).get()).data()!.json);
+
+  // The user's private things: a project, a trashed note, a day, a routine, and a public note for contrast.
+  await put({ id: 'secret', typeId: 'project', title: SECRET + ' 計畫', props: { status: 'Active' }, content: doc(SECRET + ' 內容'), private: true });
+  await put({ id: 'secret-trash', title: SECRET + ' 垃圾', content: doc(SECRET), private: true, deletedAt: Date.now() });
+  await put({ id: 'daily-2026-12-01', typeId: 'daily', title: '12/1', dailyDate: '2026-12-01', content: doc(SECRET + ' 日記'), private: true });
+  await put({ id: 'open', typeId: 'project', title: 'Open project', content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'nothing private here' }] }] } });
+  const routine = { id: 'diary', title: SECRET + ' 習慣', cadence: 'daily', completions: {}, order: 0, timeSlot: 'anytime', contextId: null, createdAt: 1, updatedAt: 1, private: true };
+  await meta.doc('routine-diary').set({ json: JSON.stringify(routine), updatedAt: 1, deleted: false });
+  await meta.doc('routine-walk').set({ json: JSON.stringify({ ...routine, id: 'walk', title: 'Walk', private: undefined }), updatedAt: 1, deleted: false });
+
+  // Reading: search, listing, tasks, routines and direct reads all act as if it were not there.
+  assert.deepEqual((await ai(reader, 'search_notes', { query: SECRET })).notes, []);
+  assert.deepEqual((await ai(reader, 'search_notes', { type_id: 'project' })).notes.map((n: { id: string }) => n.id), ['open']);
+  assert.deepEqual((await ai(reader, 'search_notes', {})).notes.map((n: { id: string }) => n.id), ['open']);
+  assert.deepEqual((await ai(reader, 'search_notes', { in_trash: true })).notes, []);
+  assert.deepEqual((await ai(reader, 'search_notes', { from_date: '2026-12-01', to_date: '2026-12-01' })).notes, []);
+  const missing = await api(reader, 'get_note', { note_id: 'no-such-note' }, 404);
+  assert.deepEqual(await ai(reader, 'get_note', { note_id: 'secret' }, 404), missing);
+  await ai(reader, 'get_note', { note_id: 'daily-2026-12-01' }, 404);
+  assert.deepEqual((await ai(reader, 'list_tasks', {})).tasks, []);
+  assert.deepEqual((await ai(reader, 'list_tasks', { due_from: '2026-12-05' })).tasks, []);
+  assert.deepEqual((await ai(reader, 'list_routines', { date: '2026-12-04' })).routines.map((r: { id: string }) => r.id), ['walk']);
+  assert.deepEqual((await ai(reader, 'list_routines', { date: '2026-12-04', due_only: true })).routines.map((r: { id: string }) => r.id), ['walk']);
+
+  // Writing: every tool that takes a note or routine refuses it, and nothing is written over it.
+  const fake = '1:x';
+  for (const [name, input] of [
+    ['append_to_note', { note_id: 'secret', text: 'x' }],
+    ['update_note', { note_id: 'secret', version: fake, title: 'x' }],
+    ['update_note', { note_id: 'secret', version: fake, props: { status: 'Done' } }],
+    ['add_task', { note_id: 'secret', text: 'x' }],
+    ['update_task', { note_id: 'secret', version: fake, task_id: 'secret-task', done: true }],
+    ['trash_note', { note_id: 'secret', version: fake }],
+    ['restore_note', { note_id: 'secret-trash', version: fake }],
+    ['add_ai_note', { note_id: 'secret', text: 'x' }],
+    ['log_ai_work', { date: '2026-12-04', time: '10:00', title: 'x', done: 'x', notes: ['secret'] }],
+    ['create_note', { title: 'x', type_id: 'ai-doc', related_notes: ['secret'] }],
+    ['create_note', { title: 'x', type_id: 'meeting', space: 'me', props: { project: 'secret' } }],
+    ['update_note', { note_id: 'open', version: (await api(reader, 'get_note', { note_id: 'open' })).version, props: { people: ['secret'] } }],
+    ['complete_routine', { routine_id: 'diary', date: '2026-12-04' }],
+    ['update_routine', { routine_id: 'diary', version: '1', title: 'x' }],
+  ] as const) await ai(writer, name, { ...write(), ...input }, 404);
+  assert.match((await ai(writer, 'append_daily_note', { ...write(), date: '2026-12-01', text: 'x' }, 403)).error, /private/);
+  assert.equal((await saved('daily-2026-12-01')).content.content.length, 2);
+  assert.equal((await saved('secret')).title, SECRET + ' 計畫');
+  assert.equal((await saved('secret')).props.status, 'Active');
+  assert.equal(JSON.parse((await meta.doc('routine-diary').get()).data()!.json).completions['2026-12-04'], undefined);
+
+  // AI apps cannot lock or unlock anything: there is no such field, and extra arguments are dropped.
+  await ai(writer, 'update_note', { ...write(), note_id: 'open', version: (await api(reader, 'get_note', { note_id: 'open' })).version, props: { private: false } }, 400);
+  const made = await ai(writer, 'create_note', { ...write(), title: 'AI note', private: true });
+  assert.equal('private' in (await saved(made.note_id)), false);
+
+  // History: once the user locks a note or routine, its AI changes drop out of list_changes and cannot be read or undone.
+  const edit = await ai(writer, 'append_to_note', { ...write(), note_id: 'open', text: SECRET + ' 後來才加的' });
+  const tick = await ai(writer, 'complete_routine', { ...write(), routine_id: 'walk', date: '2026-12-04' });
+  await lock('open');
+  const walk = JSON.parse((await meta.doc('routine-walk').get()).data()!.json);
+  await meta.doc('routine-walk').set({ json: JSON.stringify({ ...walk, private: true }), updatedAt: walk.updatedAt, deleted: false });
+  const history = (await ai(reader, 'list_changes', {})).changes.map((c: { id: string }) => c.id);
+  assert.ok(!history.includes(edit.id));
+  assert.ok(!history.includes(tick.id));
+  assert.deepEqual(history, [made.id]);
+  await ai(reader, 'get_change', { change_id: edit.id }, 404);
+  await ai(reader, 'get_change', { change_id: tick.id }, 404);
+  await ai(writer, 'undo_change', { ...write(), change_id: edit.id }, 404);
+  await ai(writer, 'undo_change', { ...write(), change_id: tick.id }, 404);
+  assert.deepEqual((await ai(reader, 'list_routines', { date: '2026-12-04' })).routines, []);
+  assert.deepEqual((await ai(reader, 'search_notes', { query: '後來才加的' })).notes, []);
+  // The owner still sees it in Orbit's own history. Locking counts as a change, so undo there is refused like after any edit.
+  const ownerHistory = (await manage(user.idToken, '/changes')).changes.map((c: { id: string }) => c.id);
+  assert.ok(ownerHistory.includes(edit.id) && ownerHistory.includes(tick.id));
+  assert.match((await manage(user.idToken, '/changes/' + edit.id)).before.text, /nothing private here/);
+  await manage(user.idToken, '/changes/' + edit.id + '/undo', write(), 409);
+  assert.equal((await saved('open')).private, true);
+
+  // get_ai_context: a private handbook and a private AI log are left out.
+  await ai(writer, 'add_ai_note', { ...write(), text: '使用者偏好' });
+  await ai(writer, 'log_ai_work', { ...write(), date: '2026-12-04', time: '10:00', title: 'x', done: 'x', open: [SECRET + ' 下次做'] });
+  assert.equal((await ai(reader, 'get_ai_context', {})).ai_workspace.next_time.length, 1);
+  seen.pop();
+  await lock('ai-handbook');
+  await lock('ai-log-2026-12-04');
+  const context = await ai(reader, 'get_ai_context', {});
+  assert.equal(context.handbook, null);
+  assert.deepEqual(context.ai_workspace, { next_time: [], waiting_for_user: 0, recent_logs: [] });
+  assert.match((await ai(writer, 'add_ai_note', { ...write(), text: 'x' }, 403)).error, /private/);
+  assert.match((await ai(writer, 'log_ai_work', { ...write(), date: '2026-12-04', time: '11:00', title: 'x', done: 'x' }, 403)).error, /private/);
+
+  // The same holds over MCP.
+  const client = await connectMcp(writer);
+  for (const [name, args] of [
+    ['search_notes', { query: SECRET }], ['search_notes', {}], ['list_tasks', {}], ['list_routines', { date: '2026-12-04' }],
+    ['list_changes', {}], ['get_ai_context', {}], ['get_note', { note_id: 'secret' }],
+  ] as const) seen.push(await client.callTool({ name, arguments: args }));
+  assert.equal((await client.callTool({ name: 'get_note', arguments: { note_id: 'secret' } })).isError, true);
+  await client.close();
+
+  // Nothing any tool returned to the AI carries the private text.
+  const everything = JSON.stringify(seen);
+  assert.ok(!everything.includes(SECRET), 'private text reached an AI app');
+  assert.ok(!everything.includes('secret-task'));
+});

@@ -1,10 +1,11 @@
 import { db, uid, type Space } from '../db/schema';
 import { isChinese, type Translate } from './i18n';
 import { spaceMark } from './spaces';
+import { privacyMark } from './privacy';
 import { useUI } from '../store/uiStore';
 import { fromISODate, todayISO } from './dates';
 import {
-  MAX_ROUTINE_LEAD_DAYS, ROUTINE_KEY_PREFIX, routineLeadDays, routineMetaKey, toggleRoutineForDate, upcomingRoutineDate,
+  MAX_ROUTINE_LEAD_DAYS, normalizeRoutine, ROUTINE_KEY_PREFIX, routineLeadDays, routineMetaKey, toggleRoutineForDate, upcomingRoutineDate,
   type RoutineCadence, type RoutineRec, type RoutineTimeSlot,
 } from './routineRules';
 import { differenceInCalendarDays } from 'date-fns';
@@ -51,6 +52,7 @@ export async function createRoutine(input: {
   timeSlot?: RoutineTimeSlot;
   contextId?: string | null;
   space?: Space;
+  private?: boolean;
 }): Promise<RoutineRec | null> {
   const title = input.title.trim();
   if (!title) return null;
@@ -74,6 +76,7 @@ export async function createRoutine(input: {
     timeSlot: input.timeSlot ?? 'anytime',
     contextId: input.contextId || null,
     ...spaceMark(space),
+    ...privacyMark(Boolean(input.private)),
     completions: {},
     order: existing.length,
     createdAt: now,
@@ -92,24 +95,13 @@ export async function updateRoutine(
   const row = await db.meta.get(key);
   const cur = row?.value as RoutineRec | undefined;
   if (!cur) return null;
-  const next: RoutineRec = {
+  const next = normalizeRoutine({
     ...cur,
     ...patch,
     id: cur.id,
     createdAt: cur.createdAt,
     updatedAt: Math.max(Date.now(), cur.updatedAt + 1),
-  };
-  if (next.cadence !== 'weekly') delete next.weekdays;
-  else next.weekdays = [...new Set(next.weekdays?.length ? next.weekdays : [1])].sort((a, b) => a - b);
-  if (next.cadence !== 'monthly') delete next.monthDay;
-  else next.monthDay = Math.min(31, Math.max(1, Math.floor(next.monthDay ?? 1)));
-  if (routineLeadDays(next)) next.remindDaysBefore = routineLeadDays(next);
-  else delete next.remindDaysBefore;
-  if (!next.notice) delete next.notice;
-  if (!next.note?.trim()) delete next.note;
-  else next.note = next.note.trim();
-  if (!next.icon) delete next.icon;
-  if (next.space !== 'ai') delete next.space;
+  });
   await db.meta.put({ key, value: next });
   return next;
 }

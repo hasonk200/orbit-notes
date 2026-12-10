@@ -62,6 +62,8 @@ export interface Obj {
   space?: Space;
   /** Set when the note is shown as a workstation dashboard (see src/lib/workstation.ts). */
   workstation?: { quote?: string } | null;
+  /** Locked by the user: AI apps can never list, search, read or change it. Left off when unlocked. */
+  private?: boolean;
 }
 
 /** "Waiting for you" (the user should check) or "AI next time" (left for the next AI session). */

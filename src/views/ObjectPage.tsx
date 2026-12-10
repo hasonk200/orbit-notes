@@ -1,11 +1,12 @@
 import { useT } from '../store/uiStore';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, Columns2, ImagePlus, LayoutDashboard, Link2, Pin, PinOff, RotateCcw, Shapes, SquareDashedMousePointer, Trash, X } from 'lucide-react';
+import { ArrowLeftRight, Columns2, ImagePlus, LayoutDashboard, Link2, Lock, LockOpen, Pin, PinOff, RotateCcw, Shapes, SquareDashedMousePointer, Trash, X } from 'lucide-react';
 import { relativeTime } from '../lib/dates';
 import { isComposing } from '../lib/keyboard';
 import { togglePinned, useData, useObject } from '../store/dataStore';
 import { objPath, useOpen, usePane } from '../store/pane';
-import { moveToSpace, restoreObject, saveObject, softDelete } from '../db/indexers';
+import { moveToSpace, restoreObject, saveObject, setNotePrivate, softDelete } from '../db/indexers';
+import { isPrivate } from '../lib/privacy';
 import { AI_DOC_TYPE, aiDocStatus, otherSpace, spaceOf } from '../lib/spaces';
 import { useUI } from '../store/uiStore';
 import { registerDraft } from '../db/drafts';
@@ -158,6 +159,9 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
   const isWs = !!obj.workstation && !obj.deletedAt;
   const wsLabel = tr(obj.workstation ? 'Turn off workstation view' : 'Show as workstation');
   const toggleWs = () => void saveObject(obj.id, { workstation: obj.workstation ? null : { quote: '' } });
+  const locked = isPrivate(obj);
+  const lockLabel = tr(locked ? 'Share with AI again' : 'Make private (hidden from AI)');
+  const toggleLock = () => void setNotePrivate(obj.id, !locked);
 
   // On phones these live in the "⋯" sheet instead of the small toolbar icons.
   const mobileActions: MenuAction[] = [
@@ -168,6 +172,7 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
     { key: 'workstation', icon: <LayoutDashboard size={20} />, label: wsLabel, onClick: toggleWs },
     { key: 'type', icon: <Shapes size={20} />, label: tr('Change type'), onClick: () => setConvertOpen(true) },
     { key: 'space', icon: <ArrowLeftRight size={20} />, label: moveLabel, onClick: move },
+    { key: 'private', icon: locked ? <LockOpen size={20} /> : <Lock size={20} />, label: lockLabel, onClick: toggleLock },
     ...(obj.deletedAt ? [] : [{ key: 'select', group: 1, icon: <SquareDashedMousePointer size={20} />, label: tr('Select blocks'), onClick: () => requestBlockSelect(obj.id) }]),
     { key: 'link', group: 1, icon: <Link2 size={20} />, label: tr('Copy link'), onClick: () => void copyObjectLink(obj.id) },
     ...(obj.deletedAt
@@ -224,6 +229,11 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
               {space === 'ai' ? '🤖' : '🪐'} {tr(space === 'ai' ? 'AI workspace' : 'My space')}
             </span>
           )}
+          {locked && (
+            <span className="space-chip is-private" title={tr('AI apps cannot see or change this note.')}>
+              <Lock size={12} aria-hidden="true" /> {tr('Private')}
+            </span>
+          )}
           <span className="muted small">{tr('Edited {time}', { time: relativeTime(obj.updatedAt, tr) })}</span>
           <div className="spacer" />
           {!obj.deletedAt && (
@@ -238,6 +248,9 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
           )}
           <button type="button" className="icon-btn" title={moveLabel} aria-label={moveLabel} onClick={move}>
             <ArrowLeftRight size={16} />
+          </button>
+          <button type="button" className={`icon-btn${locked ? ' is-on' : ''}`} title={lockLabel} aria-label={lockLabel} aria-pressed={locked} onClick={toggleLock}>
+            {locked ? <Lock size={16} /> : <LockOpen size={16} />}
           </button>
           <button type="button" className="icon-btn" title={pinned ? tr('Unpin') : tr('Pin to sidebar')} onClick={() => togglePinned(obj.id)}>
             {pinned ? <PinOff size={16} /> : <Pin size={16} />}
