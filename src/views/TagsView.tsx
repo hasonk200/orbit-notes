@@ -1,5 +1,5 @@
 import { useT } from '../store/uiStore';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pencil, X } from 'lucide-react';
 import { useSpaceObjects, useTypeMap } from '../store/dataStore';
 import { useOpen, usePane } from '../store/pane';
@@ -62,7 +62,7 @@ function SupertagPanel({ tag }: { tag: string }) {
 
 /**
  * The big `#tag` title on a tag page. Hovering it shades the words and shows a pencil;
- * clicking turns it into an input for the new name (Enter or Save confirms, Esc cancels).
+ * clicking turns it into an input for the new name (Enter or Save confirms, Esc or click-outside cancels).
  * Task tags (#待辦/#todo/#任務/#task) cannot be renamed: their name is the task kind itself.
  */
 function TagTitle({ tag }: { tag: string }) {
@@ -73,6 +73,20 @@ function TagTitle({ tag }: { tag: string }) {
   const [draft, setDraft] = useState(tag);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  // Clicking anywhere outside the rename box cancels straight away (unsaved draft discarded).
+  useEffect(() => {
+    if (!editing) return;
+    const down = (e: MouseEvent) => {
+      if (!busy && !boxRef.current?.contains(e.target as globalThis.Node)) {
+        setEditing(false);
+        setError(null);
+      }
+    };
+    document.addEventListener('mousedown', down);
+    return () => document.removeEventListener('mousedown', down);
+  }, [editing, busy]);
 
   if (tagTaskKind(tag)) {
     return (
@@ -146,7 +160,7 @@ function TagTitle({ tag }: { tag: string }) {
   }
 
   return (
-    <div className="tag-rename">
+    <div className="tag-rename" ref={boxRef}>
       <form className="tag-rename-form" onSubmit={submit}>
         <span aria-hidden="true">#</span>
         <input
