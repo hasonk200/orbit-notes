@@ -1,6 +1,6 @@
 import { useT } from '../store/uiStore';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, Columns2, ImagePlus, Link2, Pin, PinOff, RotateCcw, Shapes, SquareDashedMousePointer, Trash, X } from 'lucide-react';
+import { ArrowLeftRight, Columns2, ImagePlus, Link2, Lock, LockOpen, Pin, PinOff, RotateCcw, Shapes, SquareDashedMousePointer, Trash, X } from 'lucide-react';
 import { relativeTime } from '../lib/dates';
 import { isComposing } from '../lib/keyboard';
 import { togglePinned, useData, useObject } from '../store/dataStore';
@@ -154,6 +154,9 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
   const target = otherSpace(space);
   const moveLabel = tr(target === 'ai' ? 'Move to the AI workspace' : 'Move to my space');
   const move = () => void moveToSpace(obj.id, target);
+  const isPrivate = !!obj.aiHidden;
+  const privacyLabel = tr(isPrivate ? 'Let AI apps see this note' : 'Make private (hide from AI apps)');
+  const togglePrivate = () => void saveObject(obj.id, { aiHidden: isPrivate ? undefined : true });
 
   // On phones these live in the "⋯" sheet instead of the small toolbar icons.
   const mobileActions: MenuAction[] = [
@@ -163,6 +166,7 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
       : [{ key: 'cover', icon: <ImagePlus size={20} />, label: tr('Add cover image'), onClick: addCover }]),
     { key: 'type', icon: <Shapes size={20} />, label: tr('Change type'), onClick: () => setConvertOpen(true) },
     { key: 'space', icon: <ArrowLeftRight size={20} />, label: moveLabel, onClick: move },
+    { key: 'private', icon: isPrivate ? <LockOpen size={20} /> : <Lock size={20} />, label: privacyLabel, onClick: togglePrivate },
     ...(obj.deletedAt ? [] : [{ key: 'select', group: 1, icon: <SquareDashedMousePointer size={20} />, label: tr('Select blocks'), onClick: () => requestBlockSelect(obj.id) }]),
     { key: 'link', group: 1, icon: <Link2 size={20} />, label: tr('Copy link'), onClick: () => void copyObjectLink(obj.id) },
     ...(obj.deletedAt
@@ -218,6 +222,11 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
               {space === 'ai' ? '🤖' : '🪐'} {tr(space === 'ai' ? 'AI workspace' : 'My space')}
             </span>
           )}
+          {isPrivate && (
+            <span className="space-chip is-private" title={tr('Private: AI apps cannot see this note')}>
+              <Lock size={12} /> {tr('Private')}
+            </span>
+          )}
           <span className="muted small">{tr('Edited {time}', { time: relativeTime(obj.updatedAt, tr) })}</span>
           <div className="spacer" />
           {!cover && (
@@ -225,6 +234,9 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
               <ImagePlus size={16} />
             </button>
           )}
+          <button type="button" className={`icon-btn${isPrivate ? ' is-on' : ''}`} title={privacyLabel} aria-label={privacyLabel} aria-pressed={isPrivate} onClick={togglePrivate}>
+            {isPrivate ? <Lock size={16} /> : <LockOpen size={16} />}
+          </button>
           <button type="button" className="icon-btn" title={moveLabel} aria-label={moveLabel} onClick={move}>
             <ArrowLeftRight size={16} />
           </button>

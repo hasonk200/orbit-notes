@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { FieldPath, type Firestore, type Transaction } from 'firebase-admin/firestore';
 import { z } from 'zod';
-import type { AiNote, JSONContent, Obj, ObjType } from '../../src/db/schema';
-import { assignTaskIds, docText, emptyDoc, extractTags, extractTasks, patchTaskInDoc, walk } from '../../src/lib/content';
+import type { AiNote, CollectionRec, JSONContent, Obj, ObjType, PropertyDef } from '../../src/db/schema';
+import { assignTaskIds, docText, emptyDoc, extractLinkIds, extractTags, extractTasks, patchTaskInDoc, walk } from '../../src/lib/content';
 import { dailyTitle } from '../../src/lib/dates';
 import { markdownToBlocks } from '../../src/lib/markdown';
 import { InsertError, insertMarkdown } from '../../src/lib/insertMarkdown';
@@ -44,15 +44,22 @@ const taskFields = {
   kind: taskKind.nullable().optional().describe('Explicitly mark as a one-off "todo" or a project "task". Omit to auto-classify.'),
 };
 const docStatus: Record<string, string> = { draft: 'Draft', review: 'To review' };
+const fieldValue = z.union([z.string().max(2000), z.number(), z.boolean(), z.array(id).max(50), z.null()]);
+const collectionRefs = z.array(z.string().trim().min(1).max(200)).max(10);
+/** Answer for a note the user hid from AI apps (Obj.aiHidden). */
+const PRIVATE_NOTE = 'The user keeps this note private from AI apps, so it cannot be read or changed through this connection. Ask the user if you need it.';
 
 export const operations = {
+  list_types: { description: 'List the user’s note types and their fields, and the collections (folders) inside each type. Built-in types include Page, Project, Person, Meeting, Book and Idea; the user can add their own. A project is a note of type "project" with fields such as status and due; a meeting points to its project with its "project" field. Use a type id with search_notes (type_id) and create_note, field keys with set_note_fields, and collection ids with search_notes (collection_id).', input: z.object({}), write: false },
   get_ai_context: { description: 'Start here. Reads the AI handbook (the user’s standing instructions for AI apps, and notes earlier AI sessions left for everyone) and the AI workspace: what earlier sessions left for you to do next and how many items wait for the user. Call it once at the start of a session, before reading or changing notes.', input: z.object({}), write: false },
-  search_notes: { description: 'Search synced notes in your Orbit account. Use the next cursor to continue across pages.', input: z.object({
+  search_notes: { description: 'Search synced notes in your Orbit account by text, type, collection, space, date or what they link to. Notes the user keeps private are never listed. Use the next cursor to continue across pages.', input: z.object({
     query: z.string().max(300).default(''), type_id: id.optional(), from_date: date.optional(), to_date: date.optional(),
     space: space.optional().describe('Only notes in the user’s own space ("me") or the AI workspace ("ai"). Omit to search both.'),
+    collection_id: id.optional().describe('Only notes in this collection (ids from list_types).'),
+    linked_to: id.optional().describe('Only notes that point to this note: a link in their text, or a field such as a meeting’s project. Use it to see what belongs to a project.'),
     in_trash: z.boolean().default(false), limit: page, cursor: z.string().max(1000).optional(),
   }), write: false },
-  get_note: { description: 'Read a note, its version, and its tasks. Use next_offset to read more text.', input: z.object({
+  get_note: { description: 'Read a note, its version, its fields (such as a project’s status) and collections, and its tasks. Use next_offset to read more text.', input: z.object({
     ...target, offset: z.number().int().min(0).max(1000000).default(0),
   }), write: false },
   list_tasks: { description: 'List the items on Orbit’s To-do and Tasks pages: every to-do and project task in the user’s notes, with its source note. Filter by kind ("todo" or "task"), AI to-do kind ("confirm": waiting for the user, "next": left for the next AI session), completion, or due date. A page can hold fewer items than the limit while there are more: keep following next_cursor until it is null.', input: z.object({
@@ -102,6 +109,13 @@ export const operations = {
     replace_body: markdown.optional(),
   }).refine((input) => input.title !== undefined || input.replace_text !== undefined || input.insert_text !== undefined || input.replace_body !== undefined, 'Supply a title, insert_text, replace_text or replace_body.')
     .refine((input) => [input.replace_text, input.insert_text, input.replace_body].filter((v) => v !== undefined).length <= 1, 'Use only one of insert_text, replace_text or replace_body per call.'), write: true },
+  set_note_fields: { description: 'Organise a note: change its type (for example turn a page into a project with type_id "project"), fill in or clear its fields (keys from list_types; relation fields take note ids, select fields one of their options, dates YYYY-MM-DD, null clears), or add it to or remove it from collections of its type. A collection name that does not exist yet is created. Changing the type keeps only the fields the new type also has, and takes the note out of its collections. Can be undone with undo_change.', input: z.object({
+    ...request, ...existing, type_id: id.optional(),
+    fields: z.record(z.string().min(1).max(100), fieldValue).optional().describe('Field key → value. Only the keys you give change.'),
+    add_to_collections: collectionRefs.optional().describe('Collection ids or names in the note’s type (after any type change).'),
+    remove_from_collections: collectionRefs.optional().describe('Collection ids or names to take the note out of.'),
+  }).refine((input) => input.type_id !== undefined || input.fields !== undefined || input.add_to_collections !== undefined || input.remove_from_collections !== undefined,
+    'Supply type_id, fields, add_to_collections or remove_from_collections.'), write: true },
   add_ai_note: { description: 'Leave a short note for future AI sessions. With note_id it is added to that note’s AI notes: what you changed and why, what is still open, what to watch out for. Without note_id it goes to the AI handbook, for things that apply everywhere (the user’s preferences, habits, rules). AI notes are kept apart from the note body and folded away for the user; get_note and get_ai_context return them as ai_notes. Do not repeat what the note itself already says.', input: z.object({
     ...request, note_id: id.optional().describe('The note this is about. Omit to write in the AI handbook.'), text: z.string().trim().min(1).max(MAX_AI_NOTE_LENGTH),
   }), write: true },
@@ -274,6 +288,77 @@ function makeNote(noteId: string, typeId: string, noteTitle: string, now: number
   };
 }
 
+/** Page is built in and may never have synced, like the AI workspace's own types. */
+const PAGE_TYPE: ObjType = { id: 'page', name: 'Page', icon: '📄', color: '#8b8a86', order: 0, builtin: true, properties: [], defaultTemplate: null };
+
+function decodeType(typeId: string, record?: CloudObject): ObjType | null {
+  if (record && !record.deleted && record.json) {
+    try {
+      const type = JSON.parse(record.json) as ObjType;
+      if (type?.id === typeId && Array.isArray(type.properties)) return type;
+    } catch { /* fall back to the built-in copy */ }
+  }
+  return [PAGE_TYPE, ...AI_TYPES].find((t) => t.id === typeId) ?? null;
+}
+
+function decodeCollection(key: string, record?: CloudObject): CollectionRec | null {
+  if (!record || record.deleted || !record.json) return null;
+  try {
+    const collection = JSON.parse(record.json) as CollectionRec;
+    return collection?.id === key && collection.typeId && !collection.deletedAt ? collection : null;
+  } catch { return null; }
+}
+
+function publicType(type: ObjType, collections: CollectionRec[]) {
+  return {
+    id: type.id, name: type.name, icon: type.icon, builtin: !!type.builtin, space: type.space ?? null, supertag: type.tag ?? null,
+    fields: type.properties.map((def) => ({
+      key: def.key, name: def.name, kind: def.kind,
+      ...(def.kind === 'select' ? { options: def.options ?? [] } : {}),
+      ...(def.kind === 'relation' ? { target_type_id: def.targetTypeId ?? null, multiple: !!def.multi } : {}),
+    })),
+    collections: collections.filter((c) => c.typeId === type.id).sort((a, b) => a.order - b.order).map((c) => ({ id: c.id, name: c.name, icon: c.icon ?? null })),
+  };
+}
+
+/** Check one field value against its definition and return it as the app stores it. */
+function fieldInput(def: PropertyDef, value: string | number | boolean | string[], noteId: string): unknown {
+  const wrong = (expected: string) => new ApiError(400, `Field "${def.key}" (${def.kind}) takes ${expected}.`);
+  switch (def.kind) {
+    case 'text':
+    case 'url':
+      if (typeof value !== 'string') throw wrong('text');
+      return value;
+    case 'number':
+      if (typeof value !== 'number' || !Number.isFinite(value)) throw wrong('a number');
+      return value;
+    case 'checkbox':
+      if (typeof value !== 'boolean') throw wrong('true or false');
+      return value;
+    case 'date':
+      if (typeof value !== 'string' || !date.safeParse(value).success) throw wrong('a date as YYYY-MM-DD');
+      return value;
+    case 'select': {
+      const option = typeof value === 'string' ? (def.options ?? []).find((o) => normalize(o) === normalize(value)) : undefined;
+      if (!option) throw wrong('one of: ' + (def.options ?? []).join(', '));
+      return option;
+    }
+    case 'relation': {
+      const ids = [...new Set(Array.isArray(value) ? value : typeof value === 'string' ? [value] : [])];
+      if (!ids.length || ids.some((v) => typeof v !== 'string')) throw wrong('note ids');
+      if (ids.includes(noteId)) throw new ApiError(400, `Field "${def.key}" cannot point to the note itself.`);
+      if (!def.multi && ids.length > 1) throw wrong('one note id');
+      return def.multi ? ids : ids[0];
+    }
+  }
+}
+
+/** Whether a note points to another note, in its text or in one of its fields. */
+function linksTo(note: Obj, targetId: string) {
+  return extractLinkIds(note.content).includes(targetId) ||
+    Object.values(note.props ?? {}).some((v) => v === targetId || (Array.isArray(v) && v.includes(targetId)));
+}
+
 const utcToday = () => new Date().toISOString().slice(0, 10);
 const shiftDay = (iso: string, days: number) => new Date(Date.parse(iso + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);
 /** How far back get_ai_context looks through AI logs for open to-dos. */
@@ -288,7 +373,11 @@ export function createNotesService(db: Firestore, appUrl: URL) {
     const validation = definition.input.safeParse(raw);
     if (!validation.success) throw new ApiError(400, validation.error.issues.map((issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`).join('; '));
     const notes = db.collection('users').doc(actor.uid).collection('objects');
+    const typesCollection = db.collection('users').doc(actor.uid).collection('types');
+    const collectionsCollection = db.collection('users').doc(actor.uid).collection('collections');
     const changes = account(db, actor.uid).collection('changes');
+    // Private notes are hidden from AI connections. The owner's own requests (Orbit's change history) still see them.
+    const isPrivate = (note: Obj | null | undefined) => actor.grantId !== 'orbit-owner' && !!note?.aiHidden;
 
     async function resolveLinkedTypes(linkIds: string[], cache: Map<string, string | null>) {
       const missing = linkIds.filter((lid) => !cache.has(lid));
@@ -304,6 +393,17 @@ export function createNotesService(db: Firestore, appUrl: URL) {
     }
 
     switch (operation) {
+      case 'list_types': {
+        const [typeRows, collectionRows] = await Promise.all([typesCollection.get(), collectionsCollection.get()]);
+        const types = typeRows.docs.flatMap((row) => {
+          const type = row.data().json ? decodeType(row.id, row.data() as CloudObject) : null;
+          return type && !(row.data() as CloudObject).deleted ? [type] : [];
+        });
+        for (const builtin of [PAGE_TYPE, ...AI_TYPES]) if (!types.some((t) => t.id === builtin.id)) types.push(builtin);
+        types.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+        const collections = collectionRows.docs.flatMap((row) => decodeCollection(row.id, row.data() as CloudObject) ?? []);
+        return { types: types.map((t) => publicType(t, collections)) };
+      }
       case 'get_ai_context': {
         // Recent AI logs, newest first (one day past UTC today, so every time zone's "today" is covered).
         const end = shiftDay(utcToday(), 1);
@@ -316,7 +416,7 @@ export function createNotesService(db: Firestore, appUrl: URL) {
         for (const snap of logSnaps) {
           let log: Obj | null;
           try { log = decode(snap.id, snap.data() as CloudObject | undefined); } catch { continue; }
-          if (!log || log.deletedAt) continue;
+          if (!log || log.deletedAt || isPrivate(log)) continue;
           if (recentLogs.length < 7) recentLogs.push({ id: log.id, date: log.dailyDate, url: link(appUrl, log.id) });
           for (const t of extractTasks(log.content, (key) => `[[${key}]]`)) {
             if (!t.aiTodo || t.done || !t.text) continue;
@@ -330,15 +430,18 @@ export function createNotesService(db: Firestore, appUrl: URL) {
           'Items in next_time were left for you by earlier sessions: pick them up, and complete them with update_task when done.',
           'Orbit’s To-do and Tasks pages come from to-dos inside notes: read them with list_tasks. The Routines page (recurring habits) is separate: read it with list_routines and check routines off with complete_routine.',
           'Use add_ai_note with a note_id after changing a note, to say what you did and why. Use it without note_id for things every AI app should know. The user can read and edit all of this in Orbit.',
+          'Notes have types (Page, Project, Person, Meeting and the user’s own) with fields, and collections (folders) inside each type: see them with list_types. A project is a note of type "project"; find what belongs to one with search_notes linked_to, and organise notes with set_note_fields.',
+          'The user can keep notes private from AI apps. Those never appear in search or task lists, and reading or changing one is refused: if the user asks about one, tell them it is private.',
         ].join(' ');
         const ai_workspace = { next_time: nextTime.slice(0, 30), waiting_for_user: waiting, recent_logs: recentLogs };
-        if (!handbook || handbook.deletedAt) return { handbook: null, ai_workspace, usage: 'There is no AI handbook yet. ' + usage };
+        if (!handbook || handbook.deletedAt || isPrivate(handbook)) return { handbook: null, ai_workspace, usage: 'There is no AI handbook yet. ' + usage };
         return { handbook: { ...await summary(handbook, appUrl), ai_notes: publicAiNotes(handbook), ...textPage(docText(handbook.content, (key) => `[[${key}]]`), 0) }, ai_workspace, usage };
       }
       case 'get_note': {
         const input = operations.get_note.input.parse(validation.data);
         const note = decode(input.note_id, (await notes.doc(input.note_id).get()).data() as CloudObject | undefined);
         if (!note) throw new ApiError(404, 'Note not found.');
+        if (isPrivate(note)) throw new ApiError(403, PRIVATE_NOTE);
         const rawTasks = extractTasks(note.content, (key) => `[[${key}]]`).slice(0, 100);
         const typeCache = new Map<string, string | null>([[note.id, note.typeId]]);
         const allLinkIds = [...new Set(rawTasks.flatMap((t) => (t.explicitKind ? [] : t.linkIds)))];
@@ -353,7 +456,7 @@ export function createNotesService(db: Firestore, appUrl: URL) {
             linkedTypes: t.linkIds.map((lid) => typeCache.get(lid)),
           }),
         }));
-        return { ...await summary(note, appUrl), ai_notes: publicAiNotes(note), ...textPage(docText(note.content, (key) => `[[${key}]]`), input.offset), tasks };
+        return { ...await summary(note, appUrl), fields: note.props ?? {}, collection_ids: note.collectionIds ?? [], ai_notes: publicAiNotes(note), ...textPage(docText(note.content, (key) => `[[${key}]]`), input.offset), tasks };
       }
       case 'search_notes': {
         const input = operations.search_notes.input.parse(validation.data);
@@ -373,7 +476,9 @@ export function createNotesService(db: Firestore, appUrl: URL) {
           let note: Obj | null;
           try { note = decode(item.id, item.data() as CloudObject); } catch { continue; }
           if (!note || !!note.deletedAt !== input.in_trash || (input.type_id && input.type_id !== note.typeId)) continue;
-          if (input.space && spaceOf(note) !== input.space) continue;
+          if (isPrivate(note) || (input.space && spaceOf(note) !== input.space)) continue;
+          if (input.collection_id && !note.collectionIds?.includes(input.collection_id)) continue;
+          if (input.linked_to && !linksTo(note, input.linked_to)) continue;
           const day = note.dailyDate ?? new Date(note.updatedAt).toISOString().slice(0, 10);
           if ((input.from_date && day < input.from_date) || (input.to_date && day > input.to_date)) continue;
           const body = docText(note.content);
@@ -401,7 +506,7 @@ export function createNotesService(db: Firestore, appUrl: URL) {
           for (const [index, row] of batch.docs.entries()) {
             let note: Obj | null;
             try { note = decode(row.id, row.data() as CloudObject); } catch { continue; }
-            if (!note || note.deletedAt || note.syncConflictOf) continue;
+            if (!note || note.deletedAt || note.syncConflictOf || isPrivate(note)) continue;
             typeCache.set(note.id, note.typeId);
             const tasks = extractTasks(note.content);
             const offset = resume && row.id === resume[1] && row.get('updatedAt') === resume[0] ? resume[2] : 0;
@@ -463,8 +568,16 @@ export function createNotesService(db: Firestore, appUrl: URL) {
         const batch = await query.limit(input.limit + 1).get();
         const entries = batch.docs.slice(0, input.limit).map((entry) => entry.data() as Change);
         const last = entries.at(-1);
+        // Leave out changes to notes that are private now.
+        const noteIds = [...new Set(entries.filter((e) => !e.routine_id).map((e) => e.note_id))];
+        const privateIds = new Set<string>();
+        if (actor.grantId !== 'orbit-owner' && noteIds.length) {
+          for (const snap of await db.getAll(...noteIds.map((nid) => notes.doc(nid)))) {
+            try { if (isPrivate(decode(snap.id, snap.data() as CloudObject | undefined))) privateIds.add(snap.id); } catch { /* unreadable notes stay listed */ }
+          }
+        }
         return {
-          changes: entries.map((entry) => publicChange(entry, appUrl)),
+          changes: entries.filter((e) => e.routine_id || !privateIds.has(e.note_id)).map((entry) => publicChange(entry, appUrl)),
           next_cursor: batch.size > input.limit && last ? cursorEncode(last.created_at, last.id) : null,
         };
       }
@@ -478,6 +591,9 @@ export function createNotesService(db: Firestore, appUrl: URL) {
             title: previous.title, done_dates: Object.keys(previous.completions ?? {}).sort().slice(-31),
           } : null };
         }
+        let current: Obj | null = null;
+        try { current = decode(change.note_id, (await notes.doc(change.note_id).get()).data() as CloudObject | undefined); } catch { current = null; }
+        if (isPrivate(current)) throw new ApiError(403, PRIVATE_NOTE);
         const previous = change.before_json ? JSON.parse(change.before_json) as Obj : null;
         return { ...publicChange(change, appUrl), before: previous ? {
           title: previous.title, trashed: !!previous.deletedAt, ...textPage(docText(previous.content, (key) => `[[${key}]]`), input.offset),
@@ -580,7 +696,9 @@ export function createNotesService(db: Firestore, appUrl: URL) {
           try { return !decode(unique[i], found[i].data() as CloudObject | undefined); } catch { return true; }
         });
         if (missing.length) throw new ApiError(404, 'These notes were not found: ' + missing.join(', ') + '.');
+        if (unique.some((_, i) => isPrivate(decode(unique[i], found[i].data() as CloudObject | undefined)))) throw new ApiError(403, PRIVATE_NOTE);
       }
+      if (isPrivate(before)) throw new ApiError(403, PRIVATE_NOTE);
       if (before?.syncConflictOf) throw new ApiError(409, 'Resolve this sync conflict in Orbit before making AI changes to it.');
       const expected = undone?.resulting_version ?? args.version;
       if (expected && (!before || await version(before) !== expected)) throw new ApiError(409, 'The note has changed. Read its latest version before editing, or review the change in Orbit.');
@@ -676,6 +794,86 @@ export function createNotesService(db: Firestore, appUrl: URL) {
           });
           if (!content) throw new ApiError(404, 'Task not found in this note.');
           after = { ...before!, content };
+          break;
+        }
+        case 'set_note_fields': {
+          const args = operations.set_note_fields.input.parse(validation.data);
+          const loadType = async (typeId: string) => decodeType(typeId, (await tx.get(typesCollection.doc(typeId))).data() as CloudObject | undefined);
+          const fixedTypes = ['daily', AI_LOG_TYPE];
+          let note: Obj = { ...before!, props: { ...(before!.props ?? {}) } };
+          let type = await loadType(note.typeId);
+          if (args.type_id !== undefined && args.type_id !== note.typeId) {
+            if (fixedTypes.includes(note.typeId) || fixedTypes.includes(args.type_id)) throw new ApiError(400, 'Daily notes and AI logs keep their type.');
+            if (args.type_id === AI_DOC_TYPE) throw new ApiError(400, 'Create AI documents with create_note.');
+            const next = await loadType(args.type_id);
+            if (!next) throw new ApiError(404, 'This note type has not synced to Orbit. Use list_types for the ids.');
+            // As in the app: keep the fields the new type also has (same key and kind).
+            const props: Record<string, unknown> = {};
+            for (const def of next.properties) {
+              const old = type?.properties.find((d) => d.key === def.key && d.kind === def.kind);
+              if (old && note.props[def.key] !== undefined) props[def.key] = note.props[def.key];
+            }
+            note = { ...note, typeId: next.id, props, collectionIds: [], dailyDate: null };
+            type = next;
+          }
+          if (!type) throw new ApiError(409, 'This note’s type has not synced to Orbit yet. Open Orbit and try again.');
+          if (args.fields) {
+            const targets = new Map<string, PropertyDef>();
+            for (const [key, value] of Object.entries(args.fields)) {
+              const def = type.properties.find((d) => d.key === key);
+              if (!def) throw new ApiError(400, `"${key}" is not a field of ${type.name}. Its fields are: ${type.properties.map((d) => d.key).join(', ') || 'none'}.`);
+              if (value === null || value === '' || (Array.isArray(value) && !value.length)) {
+                delete note.props[key];
+                continue;
+              }
+              const stored = fieldInput(def, value, note.id);
+              note.props[key] = stored;
+              if (def.kind === 'relation') for (const target of [stored].flat() as string[]) targets.set(target, def);
+            }
+            if (targets.size) {
+              const ids = [...targets.keys()];
+              const found = await tx.getAll(...ids.map((nid) => notes.doc(nid)));
+              ids.forEach((nid, i) => {
+                let target: Obj | null;
+                try { target = decode(nid, found[i].data() as CloudObject | undefined); } catch { target = null; }
+                if (!target || target.deletedAt) throw new ApiError(404, `Note ${nid} was not found.`);
+                if (isPrivate(target)) throw new ApiError(403, PRIVATE_NOTE);
+                const def = targets.get(nid)!;
+                if (def.targetTypeId && target.typeId !== def.targetTypeId) throw new ApiError(400, `Field "${def.key}" takes notes of type "${def.targetTypeId}", and ${nid} is a "${target.typeId}".`);
+              });
+            }
+          }
+          const created: CollectionRec[] = [];
+          if (args.add_to_collections || args.remove_from_collections) {
+            const all = (await tx.get(collectionsCollection)).docs.flatMap((row) => decodeCollection(row.id, row.data() as CloudObject) ?? []);
+            const own = all.filter((c) => c.typeId === note.typeId);
+            const find = (ref: string) => {
+              const found = own.find((c) => c.id === ref) ?? own.find((c) => normalize(c.name) === normalize(ref));
+              if (!found && all.some((c) => c.id === ref)) throw new ApiError(400, `Collection ${ref} belongs to another type. A note can only be in collections of its own type (${type!.name}).`);
+              return found;
+            };
+            let ids = [...(note.collectionIds ?? [])];
+            for (const ref of args.remove_from_collections ?? []) {
+              const collection = find(ref);
+              if (!collection) throw new ApiError(404, `There is no collection "${ref}" in ${type.name}.`);
+              ids = ids.filter((cid) => cid !== collection.id);
+            }
+            let order = own.reduce((max, c) => Math.max(max, c.order + 1), 0);
+            for (const ref of args.add_to_collections ?? []) {
+              let collection = find(ref);
+              if (!collection) {
+                collection = { id: randomUUID(), typeId: note.typeId, name: ref, icon: '📁', color: null, order: order++, createdAt: now, updatedAt: now };
+                created.push(collection);
+                own.push(collection);
+              }
+              if (!ids.includes(collection.id)) ids.push(collection.id);
+            }
+            note.collectionIds = ids;
+          }
+          for (const collection of created) {
+            tx.set(collectionsCollection.doc(collection.id), { json: JSON.stringify(collection), updatedAt: collection.updatedAt, deleted: false });
+          }
+          after = note;
           break;
         }
         case 'trash_note':

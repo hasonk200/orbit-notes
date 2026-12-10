@@ -457,3 +457,106 @@ test('list_tasks looks past recent notes that have no tasks', { skip: !emulators
   assert.deepEqual(page.tasks.map((t: { text: string; note_id: string }) => [t.text, t.note_id]), [['交電費', note.note_id]]);
   assert.equal(page.next_cursor, null);
 });
+
+test('Types, fields and collections: AI apps see projects and organise notes', { skip: !emulators }, async () => {
+  const user = await account();
+  const writer = (await manage(user.idToken, '/connections', { name: 'Claude', scope: 'write' }, 201)).token;
+  const reader = (await manage(user.idToken, '/connections', { name: 'Reader', scope: 'read' }, 201)).token;
+  const types = db.collection('users').doc(user.localId).collection('types');
+  const now = Date.now();
+  const project = {
+    id: 'project', name: 'Project', icon: '🚀', color: '#6d5efc', order: 3, builtin: true, defaultTemplate: null,
+    properties: [
+      { key: 'status', name: 'Status', kind: 'select', options: ['Idea', 'Active', 'Paused', 'Done'] },
+      { key: 'due', name: 'Due', kind: 'date' },
+    ],
+  };
+  const meeting = {
+    id: 'meeting', name: 'Meeting', icon: '🗓️', color: '#d9546e', order: 6, builtin: true, defaultTemplate: null,
+    properties: [{ key: 'project', name: 'Project', kind: 'relation', targetTypeId: 'project', multi: false }],
+  };
+  await types.doc('project').set({ json: JSON.stringify(project), updatedAt: now, deleted: false });
+  await types.doc('meeting').set({ json: JSON.stringify(meeting), updatedAt: now, deleted: false });
+
+  const listed = await api(reader, 'list_types', {});
+  const ids = listed.types.map((t: { id: string }) => t.id);
+  assert.ok(ids.includes('page') && ids.includes('project') && ids.includes('meeting'));
+  assert.deepEqual(listed.types.find((t: { id: string }) => t.id === 'project').fields[0], { key: 'status', name: 'Status', kind: 'select', options: ['Idea', 'Active', 'Paused', 'Done'] });
+
+  // Turn a page into a project and fill in its fields.
+  const page = await api(writer, 'create_note', { ...write(), title: '外送', space: 'me' });
+  let note = await api(reader, 'get_note', { note_id: page.note_id });
+  await api(writer, 'set_note_fields', { ...write(), note_id: page.note_id, version: note.version, type_id: 'project', fields: { status: 'someday' } }, 400);
+  await api(writer, 'set_note_fields', { ...write(), note_id: page.note_id, version: note.version, type_id: 'project', fields: { colour: 'red' } }, 400);
+  const typed = await api(writer, 'set_note_fields', { ...write(), note_id: page.note_id, version: note.version, type_id: 'project', fields: { status: 'active', due: '2026-12-31' } });
+  note = await api(reader, 'get_note', { note_id: page.note_id });
+  assert.equal(note.type_id, 'project');
+  assert.deepEqual(note.fields, { status: 'Active', due: '2026-12-31' });
+
+  // A meeting points at the project; search finds what belongs to it.
+  const meet = await api(writer, 'create_note', { ...write(), title: 'Weekly review', type_id: 'meeting', space: 'me' });
+  const meetNote = await api(reader, 'get_note', { note_id: meet.note_id });
+  await api(writer, 'set_note_fields', { ...write(), note_id: meet.note_id, version: meetNote.version, fields: { project: meet.note_id } }, 400);
+  await api(writer, 'set_note_fields', { ...write(), note_id: meet.note_id, version: meetNote.version, fields: { project: 'missing-note' } }, 404);
+  await api(writer, 'set_note_fields', { ...write(), note_id: meet.note_id, version: meetNote.version, fields: { project: page.note_id } });
+  const belongs = await api(reader, 'search_notes', { linked_to: page.note_id });
+  assert.deepEqual(belongs.notes.map((n: { id: string }) => n.id), [meet.note_id]);
+
+  // Collections: created by name, reused, searched and left again.
+  const workbench = await api(writer, 'create_note', { ...write(), title: '外送工作台', space: 'me' });
+  let bench = await api(reader, 'get_note', { note_id: workbench.note_id });
+  await api(writer, 'set_note_fields', { ...write(), note_id: workbench.note_id, version: bench.version, add_to_collections: ['外送'] });
+  const col = (await api(reader, 'list_types', {})).types.find((t: { id: string }) => t.id === 'page').collections;
+  assert.equal(col.length, 1);
+  assert.equal(col[0].name, '外送');
+  bench = await api(reader, 'get_note', { note_id: workbench.note_id });
+  assert.deepEqual(bench.collection_ids, [col[0].id]);
+  const other = await api(writer, 'create_note', { ...write(), title: '外送筆記', space: 'me' });
+  const otherNote = await api(reader, 'get_note', { note_id: other.note_id });
+  await api(writer, 'set_note_fields', { ...write(), note_id: other.note_id, version: otherNote.version, add_to_collections: [col[0].id] });
+  assert.equal((await api(reader, 'list_types', {})).types.find((t: { id: string }) => t.id === 'page').collections.length, 1);
+  const inCollection = await api(reader, 'search_notes', { collection_id: col[0].id });
+  assert.deepEqual(inCollection.notes.map((n: { id: string }) => n.id).sort(), [workbench.note_id, other.note_id].sort());
+  await api(writer, 'set_note_fields', { ...write(), note_id: workbench.note_id, version: bench.version, remove_from_collections: ['外送'] });
+  assert.deepEqual((await api(reader, 'get_note', { note_id: workbench.note_id })).collection_ids, []);
+
+  // Undo puts the page back.
+  await api(writer, 'undo_change', { ...write(), change_id: typed.id });
+  assert.equal((await api(reader, 'get_note', { note_id: page.note_id })).type_id, 'page');
+  await api(writer, 'set_note_fields', { ...write(), note_id: 'daily-2026-12-01', version: 'x', type_id: 'page' }, 404);
+});
+
+test('Private notes are hidden from AI apps but not from the owner', { skip: !emulators }, async () => {
+  const user = await account();
+  const writer = (await manage(user.idToken, '/connections', { name: 'Claude', scope: 'write' }, 201)).token;
+  const objects = db.collection('users').doc(user.localId).collection('objects');
+  const open = await api(writer, 'create_note', { ...write(), title: 'Shopping list', text: '- [ ] 買牛奶 secret-word', space: 'me' });
+  const diary = await api(writer, 'create_note', { ...write(), title: 'Diary', text: '- [ ] 私人 secret-word', space: 'me' });
+  const day = await api(writer, 'append_daily_note', { ...write(), date: '2026-12-01', text: 'today secret-word' });
+  // The user marks the diary and the day private in Orbit.
+  for (const id of [diary.note_id, day.note_id]) {
+    const record = (await objects.doc(id).get()).data()!;
+    const obj = JSON.parse(record.json);
+    const updatedAt = obj.updatedAt + 1;
+    await objects.doc(id).set({ json: JSON.stringify({ ...obj, aiHidden: true, updatedAt }), updatedAt, deleted: false });
+  }
+
+  const found = await api(writer, 'search_notes', { query: 'secret-word' });
+  assert.deepEqual(found.notes.map((n: { id: string }) => n.id), [open.note_id]);
+  const tasks = await api(writer, 'list_tasks', {});
+  assert.deepEqual(tasks.tasks.map((t: { text: string }) => t.text), ['買牛奶 secret-word']);
+  const refused = await api(writer, 'get_note', { note_id: diary.note_id }, 403);
+  assert.match(refused.error, /private/);
+  await api(writer, 'append_to_note', { ...write(), note_id: diary.note_id, text: 'more' }, 403);
+  await api(writer, 'append_daily_note', { ...write(), date: '2026-12-01', text: 'more' }, 403);
+  await api(writer, 'log_ai_work', { ...write(), date: '2026-12-01', time: '10:00', title: 'Work', done: 'Did it', notes: [diary.note_id] }, 403);
+
+  // Changes made before the note became private are no longer shown to AI apps.
+  const aiChanges = await api(writer, 'list_changes', { limit: 50 });
+  assert.ok(!aiChanges.changes.some((c: { note_id: string }) => c.note_id === diary.note_id));
+  await api(writer, 'get_change', { change_id: diary.id }, 403);
+  await api(writer, 'undo_change', { ...write(), change_id: diary.id }, 403);
+  // The owner's change history still lists them.
+  const ownerChanges = await manage(user.idToken, '/changes');
+  assert.ok(ownerChanges.changes.some((c: { note_id: string }) => c.note_id === diary.note_id));
+});

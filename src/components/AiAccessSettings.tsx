@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { askConfirm } from './ConfirmDialog';
-import { Bot, Check, Copy, Eye, FilePlus2, KeyRound, ListPlus, ListTodo, Pencil, Plug, Repeat, RotateCcw, TextCursorInput, Trash2, Undo2, Unplug, X } from 'lucide-react';
+import { Bot, Check, Copy, Eye, FilePlus2, FolderInput, KeyRound, ListPlus, ListTodo, Lock, LockOpen, Pencil, Plug, Repeat, RotateCcw, TextCursorInput, Trash2, Undo2, Unplug, X } from 'lucide-react';
 import { relativeTime, shortDate, toISODate } from '../lib/dates';
 import { uid } from '../lib/uid';
 import { useT } from '../store/uiStore';
@@ -8,7 +8,9 @@ import { useSync } from '../sync/state';
 import { aiService as service, manage, readConsentRequestId } from '../sync/aiService';
 import { SettingsSection } from './SettingsSection';
 import { ensureHandbook } from './aiHandbook';
-import { useOpen } from '../store/pane';
+import { objPath, useOpen } from '../store/pane';
+import { displayTitle, useData } from '../store/dataStore';
+import { saveObject } from '../db/indexers';
 import { BookOpen } from 'lucide-react';
 
 type Connection = {
@@ -23,13 +25,13 @@ type ChangeDetail = Change & { before: { title: string; text: string; next_offse
 const actions = {
   create_note: 'Created note', append_daily_note: 'Appended to daily note', append_to_note: 'Appended to note',
   update_note: 'Edited note', add_task: 'Added task', update_task: 'Updated task', complete_routine: 'Updated routine',
-  trash_note: 'Moved note to Trash', restore_note: 'Restored note', undo_change: 'Undid change',
+  set_note_fields: 'Organised note', trash_note: 'Moved note to Trash', restore_note: 'Restored note', undo_change: 'Undid change',
 } as const;
 
 const actionIcon: Record<keyof typeof actions, React.ReactNode> = {
   create_note: <FilePlus2 size={16} />, append_daily_note: <TextCursorInput size={16} />, append_to_note: <TextCursorInput size={16} />,
   update_note: <Pencil size={16} />, add_task: <ListPlus size={16} />, update_task: <ListTodo size={16} />, complete_routine: <Repeat size={16} />,
-  trash_note: <Trash2 size={16} />, restore_note: <RotateCcw size={16} />, undo_change: <Undo2 size={16} />,
+  set_note_fields: <FolderInput size={16} />, trash_note: <Trash2 size={16} />, restore_note: <RotateCcw size={16} />, undo_change: <Undo2 size={16} />,
 };
 
 function CopyButton({ text, label }: { text: string; label: string }) {
@@ -69,6 +71,45 @@ function HandbookBlock() {
       <button type="button" className="btn" onClick={async (e) => open(await ensureHandbook(tr), e)}>
         <BookOpen size={15} /> {tr('Open the AI handbook')}
       </button>
+    </div>
+  );
+}
+
+/** Notes the user keeps private: AI apps cannot see, search or change them. */
+function PrivateNotesBlock() {
+  const tr = useT();
+  const open = useOpen();
+  const objects = useData((s) => s.objects);
+  const types = useData((s) => s.types);
+  const hidden = objects.filter((o) => o.aiHidden && !o.deletedAt);
+  return (
+    <div className="ai-block">
+      <div className="ai-block-head">
+        <Lock size={16} />
+        <h4>{tr('Private notes')}</h4>
+        <span className="ai-count">{hidden.length}</span>
+      </div>
+      <p className="ai-help">{tr('Connected AI apps can see everything in Orbit except private notes: they cannot find, read or change them. To make a note private, open it and press the lock button at the top.')}</p>
+      {hidden.length === 0 ? <p className="ai-empty">{tr('No private notes.')}</p> : (
+        <ul className="ai-list">
+          {hidden.map((note) => (
+            <li key={note.id} className="ai-change">
+              <span className="ai-change-icon" aria-hidden="true">{note.icon || types.find((t) => t.id === note.typeId)?.icon || '📄'}</span>
+              <div className="ai-change-main">
+                <strong>{displayTitle(note, tr)}</strong>
+                <div className="ai-change-actions">
+                  <button type="button" className="ai-mini" onClick={(e) => open(objPath(note.id), e)}>
+                    <Eye size={14} /> {tr('Open')}
+                  </button>
+                  <button type="button" className="ai-mini" onClick={() => void saveObject(note.id, { aiHidden: undefined })}>
+                    <LockOpen size={14} /> {tr('Let AI apps see it')}
+                  </button>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -130,6 +171,8 @@ function ConnectedAiSettings({ account, onCount }: { account: string; onCount: (
       <p className="ai-lead">{tr('AI connections can access the notes synced to this Orbit account.')}</p>
 
       <HandbookBlock />
+
+      <PrivateNotesBlock />
 
       <div className="ai-block">
         <div className="ai-block-head">

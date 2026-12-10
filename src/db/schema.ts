@@ -60,6 +60,8 @@ export interface Obj {
   aiNotes?: AiNote[];
   /** 'ai' puts the note in the AI workspace. Left off for the user's own space. */
   space?: Space;
+  /** Private: AI apps connected to Orbit cannot see, read or change this note. */
+  aiHidden?: boolean;
 }
 
 /** "Waiting for you" (the user should check) or "AI next time" (left for the next AI session). */

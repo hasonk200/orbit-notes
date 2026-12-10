@@ -6737,6 +6737,13 @@ img.connect-logo {
   color: var(--accent-text);
   border: 1px solid var(--line);
 }
+.space-chip.is-private {
+  border: 1px solid var(--line);
+}
+.obj-toolbar .icon-btn.is-on {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
 .palette-input input {
   min-width: 0;
 }
