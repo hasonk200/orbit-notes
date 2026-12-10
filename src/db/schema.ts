@@ -60,6 +60,8 @@ export interface Obj {
   aiNotes?: AiNote[];
   /** 'ai' puts the note in the AI workspace. Left off for the user's own space. */
   space?: Space;
+  /** Set when the note is shown as a workstation dashboard (see src/lib/workstation.ts). */
+  workstation?: { quote?: string } | null;
 }
 
 /** "Waiting for you" (the user should check) or "AI next time" (left for the next AI session). */

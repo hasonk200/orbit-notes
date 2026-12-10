@@ -973,6 +973,20 @@ export const zhHant: Record<string, string> = {
   "Check off a task or drag it into Done on the Status board.": "勾選專案任務，或在「狀態」看板把它拖到「已完成」。",
   "What needs to be done? (supports @tomorrow, !p1)": "要做甚麼？（支援 @明天、!p1）",
   "Manage": "管理",
+  "Show as workstation": "顯示為工作台",
+  "Turn off workstation view": "關閉工作台",
+  "Banner quote": "橫幅句子",
+  "A line that keeps you going": "一句替你打氣的話",
+  "Edit quote": "修改句子",
+  "Add a line that keeps you going": "加一句替你打氣的話",
+  "To-dos here": "這裡的待辦",
+  "Add a to-do to this note": "在這則筆記新增待辦",
+  "Nothing to do here.": "這裡暫時沒有待辦。",
+  "Add a to-do above, or write a checklist in the note below.": "在上面新增，或在下面的筆記裡寫勾選清單。",
+  "{count} done": "已完成 {count} 項",
+  "Linked notes": "連結的筆記",
+  "No linked notes yet.": "還沒有連結任何筆記。",
+  "Type [[ in the note below to link a project or page; it shows up here as a card.": "在下面的筆記輸入 [[ 連結專案或頁面，它就會以卡片出現在這裡。",
 };
 
 export function resolveLanguage(saved: string | null, preferred: readonly string[]): Language {
