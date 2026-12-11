@@ -32,7 +32,7 @@ function ensurePopListener() {
   });
 }
 
-export function registerOverlayBack(close: () => void, opts?: { useBrowserHistory?: boolean }): () => void {
+export function registerOverlayBack(close: () => void, opts?: { useBrowserHistory?: boolean }): () => boolean {
   const id = nextId++;
   let hasHistoryEntry = false;
   let pushedHref = '';
@@ -50,7 +50,7 @@ export function registerOverlayBack(close: () => void, opts?: { useBrowserHistor
 
   let active = true;
   return () => {
-    if (!active) return;
+    if (!active) return false;
     active = false;
     const idx = stack.findIndex((item) => item.id === id);
     if (idx >= 0) stack.splice(idx, 1);
@@ -64,7 +64,9 @@ export function registerOverlayBack(close: () => void, opts?: { useBrowserHistor
     ) {
       ignoringPop++;
       window.history.back();
+      return true;
     }
+    return false;
   };
 }
 

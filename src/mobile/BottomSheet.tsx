@@ -34,6 +34,7 @@ export function BottomSheet({ onClose, title, children, label }: { onClose: () =
   onCloseRef.current = onClose;
   const closeTimerRef = useRef(0);
   const afterCloseRef = useRef<(() => void) | undefined>(undefined);
+  const unregisterOverlayRef = useRef<(() => boolean) | null>(null);
 
   const finishClose = useCallback(() => {
     window.clearTimeout(closeTimerRef.current);
@@ -48,18 +49,30 @@ export function BottomSheet({ onClose, title, children, label }: { onClose: () =
       if (after) afterCloseRef.current = after;
       if (closingRef.current) return;
       closingRef.current = true;
+      // Clean up any dummy browser history entry immediately so navigation in `after` never races with history.back().
+      const cleanedHistory = unregisterOverlayRef.current?.() ?? false;
+      unregisterOverlayRef.current = null;
       const el = sheet.current;
       const bd = backdrop.current;
-      if (el) el.style.transition = '';
-      if (bd) bd.style.transition = '';
       if (!el || reducedMotion()) {
+        if (cleanedHistory && afterCloseRef.current) {
+          const deferred = afterCloseRef.current;
+          afterCloseRef.current = undefined;
+          onCloseRef.current();
+          window.setTimeout(deferred, 30);
+          return;
+        }
         finishClose();
         return;
       }
-      // Keep the current transform for one frame so the slide-down transition starts from where the finger left off.
+      // Keep the current drag offset for one frame, then transition straight to translateY(100%).
       void el.offsetHeight;
-      if (el) el.style.transform = '';
-      if (bd) bd.style.opacity = '';
+      el.style.transition = 'transform 220ms cubic-bezier(0.4, 0, 1, 1)';
+      el.style.transform = 'translateY(100%)';
+      if (bd) {
+        bd.style.transition = 'opacity 220ms var(--ease-out)';
+        bd.style.opacity = '0';
+      }
       setPhase('closing');
       const done = (e: TransitionEvent) => {
         if (e.target !== el || e.propertyName !== 'transform') return;
@@ -92,9 +105,10 @@ export function BottomSheet({ onClose, title, children, label }: { onClose: () =
 
   // Register Escape, phone back stack, and clean focus restoration.
   useEffect(() => {
-    const unregisterOverlay = registerOverlayBack(() => requestClose(), {
+    const unregister = registerOverlayBack(() => requestClose(), {
       useBrowserHistory: !isCapacitor() && isMobileNow(),
     });
+    unregisterOverlayRef.current = unregister;
     const key = (e: KeyboardEvent) => {
       if (!isComposing(e) && e.key === 'Escape') {
         closedByKeyboardRef.current = true;
@@ -106,7 +120,8 @@ export function BottomSheet({ onClose, title, children, label }: { onClose: () =
     sheet.current?.focus({ preventScroll: true });
     return () => {
       window.clearTimeout(closeTimerRef.current);
-      unregisterOverlay();
+      unregisterOverlayRef.current?.();
+      unregisterOverlayRef.current = null;
       document.removeEventListener('keydown', key);
       if (closedByKeyboardRef.current || !isMobileNow()) {
         previous?.focus?.({ preventScroll: true });
