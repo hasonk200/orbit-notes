@@ -15,6 +15,7 @@ after(() => vite.close());
 
 const { dayBucket, getDayStartHour, logicalDay, parseQuickDate, setDayStartHour, shortDate, toISODate, todayISO } =
   await vite.ssrLoadModule('/src/lib/dates.ts');
+const { isRoutineDueOnDate, last7DaysStatus } = await vite.ssrLoadModule('/src/lib/routineRules.ts');
 const { shiftDate } = await vite.ssrLoadModule('/src/lib/workstation.ts');
 
 /** A local Toronto time. */
@@ -102,4 +103,24 @@ test('with the setting at 5, "today" matches the workstation shift date', () => 
   for (const t of [at(2026, 12, 10, 0, 30), at(2026, 12, 10, 4, 59), at(2026, 12, 10, 5, 0), at(2026, 3, 8, 3, 30), at(2026, 11, 1, 1, 30)]) {
     assert.equal(day(t, 5), shiftDate(t), t.toString());
   }
+});
+
+test('routines created or checked off after midnight respect the "Day starts at" boundary', () => {
+  setDayStartHour(5);
+  // Created at 01:30 on Dec 10 → logical creation date is Dec 9 (not Dec 10).
+  const createdAt = at(2026, 12, 10, 1, 30).getTime();
+  const daily = { cadence: 'daily', createdAt, completions: {} };
+  const dots = last7DaysStatus(daily, '2026-12-09');
+  assert.equal(dots.at(-1)?.iso, '2026-12-09');
+  assert.equal(dots.at(-1)?.state, 'today-open');
+
+  // Monthly reminder due on Dec 12, checked off at 01:30 on Dec 10 (logical Dec 9) stays listed on Dec 9.
+  const monthly = {
+    cadence: 'monthly',
+    monthDay: 12,
+    remindDaysBefore: 5,
+    createdAt: at(2026, 12, 1, 12, 0).getTime(),
+    completions: { '2026-12-12': createdAt },
+  };
+  assert.equal(isRoutineDueOnDate(monthly, '2026-12-09', '2026-12-09'), true);
 });

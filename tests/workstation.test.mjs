@@ -17,6 +17,7 @@ const {
   defaultLayout,
   isDefaultLayout,
   isWorkstation,
+  linkedNoteContent,
   MAX_WORKSTATION_QUOTE,
   moveBlock,
   normalizeLayout,
@@ -26,6 +27,7 @@ const {
   toggleBlock,
   toggleWorkstation,
   visibleBlocks,
+  workstationDiaryDays,
   workstationNotes,
   workstationTasks,
   writeDiarySection,
@@ -83,12 +85,12 @@ test('workstation to-dos: its own and those pointing to it, open only, dated fir
   assert.equal(done, 1);
 });
 
-test('linked notes: outgoing links once each, newest first, no day notes, trash or self', () => {
+test('linked notes: outgoing and incoming links once each, newest first, no day notes, trash or self', () => {
   const objMap = new Map([
     ['ws', { id: 'ws', typeId: 'project', updatedAt: 1 }],
     ['a', { id: 'a', typeId: 'page', updatedAt: 10 }],
     ['b', { id: 'b', typeId: 'project', updatedAt: 30 }],
-    ['day', { id: 'day', typeId: 'daily', updatedAt: 50 }],
+    ['day', { id: 'day', typeId: 'daily', dailyDate: '2026-12-11', updatedAt: 50 }],
     ['old', { id: 'old', typeId: 'page', updatedAt: 40, deletedAt: 3 }],
     ['in', { id: 'in', typeId: 'page', updatedAt: 60 }],
   ]);
@@ -102,7 +104,14 @@ test('linked notes: outgoing links once each, newest first, no day notes, trash 
     { fromId: 'ws', toId: 'missing' },
     { fromId: 'in', toId: 'ws' },
   ];
-  assert.deepEqual(workstationNotes('ws', links, objMap).map((o) => o.id), ['b', 'a']);
+  assert.deepEqual(workstationNotes('ws', links, objMap).map((o) => o.id), ['in', 'b', 'a']);
+  assert.deepEqual([...workstationDiaryDays('ws', links, objMap)], ['2026-12-11']);
+});
+
+test('linkedNoteContent pre-links the workstation project', () => {
+  const doc = linkedNoteContent('proj');
+  assert.equal(doc.content[0].content[0].type, 'objectLink');
+  assert.equal(doc.content[0].content[0].attrs.id, 'proj');
 });
 
 // ---------- layout ----------
@@ -312,4 +321,16 @@ test('diary section: an older heading section is still found and appended to', (
   const r = writeDiarySection(mixed, project, t, '20:00');
   assert.equal(r.atEnd, false);
   assert.deepEqual(r.doc.content.map((b) => b.type), ['paragraph', 'heading', 'paragraph', 'bulletList', 'heading', 'paragraph']);
+});
+
+test('diary section without a template creates a collapsible [[project]] block with a starter time line', () => {
+  const res = writeDiarySection({ type: 'doc', content: [p()] }, project, [], '14:20');
+  assert.equal(res.atEnd, true);
+  assert.equal(res.doc.content.length, 1);
+  const g = res.doc.content[0];
+  assert.equal(g.type, 'blockGroup');
+  assert.equal(g.attrs.title, '🛵 外送工作');
+  assert.equal(g.content[0].content[0].type, 'objectLink');
+  assert.equal(g.content[0].content[0].attrs.id, 'proj');
+  assert.deepEqual(texts(g.content[1]), ['14:20 ']);
 });

@@ -23,6 +23,7 @@ import { LiveSearch } from './extensions/LiveSearch';
 import { onJump, takeJump } from './jump';
 import { editorBlurred, editorFocused } from '../mobile/activeEditor';
 import { registerNoteEditor } from './noteEditors';
+import { usePane } from '../store/pane';
 import { posAtPath } from '../lib/supertags';
 import { TextSelection } from '@tiptap/pm/state';
 import { BlobImage } from './extensions/BlobImage';
@@ -655,6 +656,8 @@ export function ObjectEditor({ obj, autofocus, placeholder }: { obj: Obj; autofo
     [obj.id],
   );
   const lastSaved = useRef(JSON.stringify(obj.content));
+  const latestContent = useRef(obj.content);
+  latestContent.current = obj.content;
   const pending = useRef<JSONContent | null>(null);
   const timer = useRef<number>(0);
   const write = useRef(Promise.resolve());
@@ -738,6 +741,7 @@ export function ObjectEditor({ obj, autofocus, placeholder }: { obj: Obj; autofo
     }
   }, [obj.content]);
 
+  const { pane } = usePane();
   // Let the note's toolbar (undo / redo buttons) find this editor.
   const unregisterEditor = useRef<(() => void) | null>(null);
   useEffect(() => () => unregisterEditor.current?.(), []);
@@ -745,10 +749,15 @@ export function ObjectEditor({ obj, autofocus, placeholder }: { obj: Obj; autofo
     (e: Editor) => {
       editorRef.current = e;
       unregisterEditor.current?.();
-      unregisterEditor.current = registerNoteEditor(id, e);
+      unregisterEditor.current = registerNoteEditor(id, e, pane);
+      const latest = JSON.stringify(latestContent.current);
+      if (latest !== lastSaved.current && !pending.current) {
+        lastSaved.current = latest;
+        e.commands.setContent(latestContent.current, { emitUpdate: false });
+      }
       focusEndIfAsked(id, e);
     },
-    [id],
+    [id, pane],
   );
 
   return (

@@ -1,4 +1,4 @@
-import { useT } from '../store/uiStore';
+import { useT, useUI } from '../store/uiStore';
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { addMonths, endOfMonth, endOfWeek, isSameMonth, startOfMonth, startOfWeek, addDays } from 'date-fns';
@@ -8,6 +8,7 @@ import { isChinese } from '../lib/i18n';
 
 export function MiniCalendar({ selected, onSelect, marks }: { selected: string; onSelect: (iso: string) => void; marks?: Set<string> }) {
   const tr = useT();
+  useUI((s) => s.dayStartHour);
   const [month, setMonth] = useState(() => startOfMonth(fromISODate(selected)));
   useEffect(() => {
     setMonth((current) => {
@@ -32,7 +33,7 @@ export function MiniCalendar({ selected, onSelect, marks }: { selected: string; 
   return (
     <div className="mini-cal">
       <div className="mini-cal-head">
-        <button type="button" className="icon-btn round" onClick={() => setMonth(addMonths(month, -1))} aria-label={tr('Previous month')}>
+        <button type="button" className="icon-btn round" onClick={() => setMonth(addMonths(month, -1))} title={tr('Previous month')} aria-label={tr('Previous month')}>
           <ChevronLeft size={16} />
         </button>
         <div className="mini-cal-title">
@@ -53,7 +54,7 @@ export function MiniCalendar({ selected, onSelect, marks }: { selected: string; 
             options={years.map((y) => ({ value: String(y), label: String(y) }))}
           />
         </div>
-        <button type="button" className="icon-btn round" onClick={() => setMonth(addMonths(month, 1))} aria-label={tr('Next month')}>
+        <button type="button" className="icon-btn round" onClick={() => setMonth(addMonths(month, 1))} title={tr('Next month')} aria-label={tr('Next month')}>
           <ChevronRight size={16} />
         </button>
       </div>

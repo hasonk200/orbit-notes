@@ -65,6 +65,7 @@ export function AiHome() {
   const open = useOpen();
   const mobile = useIsMobile();
   const setPalette = useUI((s) => s.setPalette);
+  useUI((s) => s.dayStartHour);
   const objects = useData((s) => s.objects);
   const tasks = useData((s) => s.tasks);
   const objMap = useObjMap();

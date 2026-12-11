@@ -1,6 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { isComposing } from '../lib/keyboard';
+import { registerOverlayBack } from '../lib/overlayBack';
+import { isCapacitor } from '../lib/native';
+import { isMobileNow } from '../mobile/useIsMobile';
 
 /**
  * Lets a popover opened from inside another one (a drop-down menu in a task's popover) tell the outer
@@ -67,6 +70,7 @@ export function Popover({
 
   useEffect(() => {
     if (!onClose) return;
+    const unregisterOverlay = registerOverlayBack(onClose);
     const down = (e: MouseEvent) => {
       const t = e.target as globalThis.Node;
       if (ref.current?.contains(t) || anchor?.contains(t) || [...inner.current].some((el) => el.contains(t))) return;
@@ -77,6 +81,7 @@ export function Popover({
     const t = window.setTimeout(() => document.addEventListener('mousedown', down), 0);
     document.addEventListener('keydown', key);
     return () => {
+      unregisterOverlay();
       window.clearTimeout(t);
       document.removeEventListener('mousedown', down);
       document.removeEventListener('keydown', key);
@@ -100,9 +105,13 @@ export function Popover({
 
 export function Modal({ onClose, children, className, label }: { onClose: () => void; children: ReactNode; className?: string; label: string }) {
   useEffect(() => {
+    const unregisterOverlay = registerOverlayBack(onClose, { useBrowserHistory: !isCapacitor() && isMobileNow() });
     const key = (e: KeyboardEvent) => !isComposing(e) && e.key === 'Escape' && onClose();
     document.addEventListener('keydown', key);
-    return () => document.removeEventListener('keydown', key);
+    return () => {
+      unregisterOverlay();
+      document.removeEventListener('keydown', key);
+    };
   }, [onClose]);
   return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>

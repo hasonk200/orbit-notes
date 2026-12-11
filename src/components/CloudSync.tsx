@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import type { Obj } from '../db/schema';
 import { docText } from '../lib/content';
 import { diffCounts, diffHunks, diffLines } from '../lib/textDiff';
-import { Cloud, CloudCheck, CloudOff, LogIn, LogOut, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Cloud, CloudCheck, CloudOff, LogIn, LogOut, RefreshCw } from 'lucide-react';
 import { relativeTime } from '../lib/dates';
 import { useSync, type SyncStatus } from '../sync/state';
 import { googleDirectAvailable } from '../sync/config';
@@ -192,14 +192,20 @@ export function SyncConflicts() {
 
   if (!conflicts.length) return null;
   return (
-    <section className="card-section">
-      <h3>{tr('Sync conflicts')}</h3>
+    <SettingsSection
+      id="sync-conflicts"
+      icon={<AlertTriangle size={18} />}
+      tone="#e0864a"
+      title={tr('Sync conflicts')}
+      summary={tr(conflicts.length === 1 ? '{count} sync conflict' : '{count} sync conflicts', { count: conflicts.length })}
+      defaultOpen
+    >
       <p className="muted small">{tr('Orbit kept both versions. Review them before choosing which version to use.')}</p>
       {conflicts.map((copy) => (
         <ConflictItem key={copy.id} copy={copy} current={objects.find((o) => o.id === copy.syncConflictOf)} busy={busy} choose={choose} />
       ))}
       {error && <div className="banner warn" role="alert">{error}</div>}
-    </section>
+    </SettingsSection>
   );
 }
 

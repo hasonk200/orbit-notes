@@ -884,7 +884,7 @@ export const zhHant: Record<string, string> = {
   "Done selecting": "完成選取",
   "Tap blocks to select": "點一下區塊來選取",
   "Routines": "例行任務",
-  "Daily habits, weekend check-ins, and repeating missions.": "每日習慣、週末例行檢查同定期重複任務。",
+  "Daily habits, weekend check-ins, and repeating missions.": "每日習慣、週末例行檢查與定期重複任務。",
   "Filter routines…": "篩選例行任務…",
   "All routines done for today!": "今天的例行任務全部完成了！",
   "{done} of {total} done today": "今天已完成 {done}/{total}",
@@ -1028,6 +1028,8 @@ export const zhHant: Record<string, string> = {
   "Restore this backup while syncing?": "要在同步開啟時還原這個備份嗎？",
   "Sync is on, so this also reaches your other devices. Orbit merges instead of replacing: nothing in the cloud is deleted or overwritten. Notes that exist only in the cloud come back here, notes only in the backup are uploaded, and where a note differs the cloud version stays and the backup’s version is saved as a conflict copy for you to compare. Export a backup first if unsure.": "同步開著，所以還原也會影響你的其他裝置。Orbit 會合併而不是取代：雲端的內容不會被刪除或覆蓋。只在雲端的筆記會回到這裡，只在備份裡的筆記會上傳；同一篇筆記兩邊不同時，保留雲端版本，備份的版本另存為衝突副本，讓你自己比對。不確定的話，請先匯出一份備份。",
   "Restore and merge": "還原並合併",
+  "New linked note": "新增關聯筆記",
+  "Create a linked note above, or type [[ in any note to connect it here.": "點上方新增關聯筆記，或在任何筆記輸入 [[ 連結這裡。",
 };
 
 export function resolveLanguage(saved: string | null, preferred: readonly string[]): Language {

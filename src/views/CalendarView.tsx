@@ -8,7 +8,7 @@ import { getOrCreateDayNote, softDelete } from '../db/indexers';
 import { displayTitle, togglePinned, useData, useObjMap, useSpaceRoutines, useSpaceTasks, useTypeMap } from '../store/dataStore';
 import { AI_LOG_TYPE, spaceOf } from '../lib/spaces';
 import { objPath, useOpen, usePane } from '../store/pane';
-import { dailyTitle, dateLabel, fromISODate, toISODate, todayISO } from '../lib/dates';
+import { dailyTitle, dateLabel, fromISODate, logicalDay, toISODate, todayISO } from '../lib/dates';
 import { formatRoutineCadence, isRoutineDoneForDate, isRoutineDueOnDate, isRoutineScheduledOnDate, routineDateFor, toggleRoutine } from '../lib/routines';
 import { RoutineReminderChip } from '../components/RoutineReminderChip';
 import { propertyLabel } from '../lib/typeLabels';
@@ -47,6 +47,7 @@ function useCalIndex(): CalIndex {
   const objects = useData((s) => s.objects);
   const tasks = useSpaceTasks();
   const space = useUI((s) => s.space);
+  const dayStartHour = useUI((s) => s.dayStartHour);
   const typeMap = useTypeMap();
   const objMap = useObjMap();
   // Each space has its own day note: the daily note in my space, the AI log in the AI workspace.
@@ -67,7 +68,7 @@ function useCalIndex(): CalIndex {
         daily.set(o.dailyDate, o);
         continue;
       }
-      push(created, toISODate(new Date(o.createdAt)), o);
+      push(created, toISODate(logicalDay(new Date(o.createdAt))), o);
       const type = typeMap.get(o.typeId);
       for (const def of type?.properties ?? []) {
         if (def.kind === 'date' && o.props?.[def.key]) push(dated, o.props[def.key], { obj: o, prop: propertyLabel(type, def, tr), fieldId: def.key });
@@ -80,7 +81,7 @@ function useCalIndex(): CalIndex {
       push(due, t.due, t);
     }
     return { daily, created, dated, due };
-  }, [objects, tasks, typeMap, objMap, tr, space, dayType]);
+  }, [objects, tasks, typeMap, objMap, tr, space, dayType, dayStartHour]);
 }
 
 const weekdayColor = (d: Date) => `var(--wd-${d.getDay()})`;
@@ -419,6 +420,7 @@ function MobileDay({ date, idx, set }: { date: string; idx: CalIndex; set: (m: C
 
 export function CalendarView({ mode, date: requestedDate }: { mode: CalMode; date: string }) {
   const tr = useT();
+  useUI((s) => s.dayStartHour);
   const { replace } = usePane();
   const idx = useCalIndex();
   const typeMap = useTypeMap();
@@ -457,13 +459,13 @@ export function CalendarView({ mode, date: requestedDate }: { mode: CalMode; dat
           ))}
         </div>
         <div className="cal-nav">
-          <button type="button" className="icon-btn" onClick={() => step(-1)} aria-label={tr('Previous')}>
+          <button type="button" className="icon-btn" onClick={() => step(-1)} title={tr('Previous')} aria-label={tr('Previous')}>
             <ChevronLeft size={17} />
           </button>
           <button type="button" className="cal-today" onClick={() => set(safeMode, todayISO())}>
             {tr('Today')}
           </button>
-          <button type="button" className="icon-btn" onClick={() => step(1)} aria-label={tr('Next')}>
+          <button type="button" className="icon-btn" onClick={() => step(1)} title={tr('Next')} aria-label={tr('Next')}>
             <ChevronRight size={17} />
           </button>
         </div>

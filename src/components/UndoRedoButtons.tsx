@@ -1,6 +1,7 @@
 import { Redo2, Undo2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { useNoteEditors } from '../editor/noteEditors';
+import { editorKey, useNoteEditors } from '../editor/noteEditors';
+import { usePane } from '../store/pane';
 import { useT } from '../store/uiStore';
 
 /**
@@ -9,7 +10,8 @@ import { useT } from '../store/uiStore';
  */
 export function UndoRedoButtons({ objectId }: { objectId: string }) {
   const tr = useT();
-  const editor = useNoteEditors((s) => s.editors[objectId]);
+  const { pane } = usePane();
+  const editor = useNoteEditors((s) => s.editors[editorKey(objectId, pane)] ?? s.editors[editorKey(objectId, 'main')]);
   const [, force] = useState(0);
 
   useEffect(() => {

@@ -4,7 +4,7 @@
  */
 import { addDays, differenceInCalendarDays, isValid, startOfWeek, subMonths } from 'date-fns';
 import type { Space } from '../db/schema';
-import { fromISODate, toISODate, todayISO } from './dates';
+import { fromISODate, logicalDay, toISODate, todayISO } from './dates';
 
 export type RoutineCadence = 'daily' | 'weekdays' | 'weekends' | 'weekly' | 'monthly';
 export type RoutineTimeSlot = 'anytime' | 'morning' | 'afternoon' | 'evening';
@@ -123,7 +123,7 @@ export function upcomingRoutineDate(
   const d = fromISODate(iso);
   if (!lead || !isValid(d)) return null;
   const thisMonth = monthlyTarget(d, 0, r.monthDay);
-  const createdIso = r.createdAt ? toISODate(new Date(r.createdAt)) : '';
+  const createdIso = r.createdAt ? toISODate(logicalDay(new Date(r.createdAt))) : '';
   // A heads-up is never overdue: it is gone once its day has passed.
   const overdue = !r.notice && thisMonth <= d && toISODate(thisMonth) >= createdIso && !isRoutineDoneForDate(r, iso);
   if (overdue) return null;
@@ -171,14 +171,14 @@ export function isRoutineDueOnDate(
     const upcoming = upcomingRoutineDate(r, iso);
     if (upcoming) {
       const checkedAt = r.completions?.[upcoming];
-      return !isRoutineDoneForDate(r, upcoming) || (checkedAt !== undefined && toISODate(new Date(checkedAt)) === iso);
+      return !isRoutineDoneForDate(r, upcoming) || (checkedAt !== undefined && toISODate(logicalDay(new Date(checkedAt))) === iso);
     }
     if (r.notice) return false;
     const d = fromISODate(iso);
     if (!isValid(d)) return false;
     const target = effectiveMonthDay(d.getFullYear(), d.getMonth(), r.monthDay ?? 1);
     const scheduledIso = toISODate(new Date(d.getFullYear(), d.getMonth(), target));
-    const createdIso = r.createdAt ? toISODate(new Date(r.createdAt)) : '';
+    const createdIso = r.createdAt ? toISODate(logicalDay(new Date(r.createdAt))) : '';
     if (createdIso && scheduledIso < createdIso) return false;
     if (d.getDate() >= target && (!isRoutineDoneForDate(r, iso) || Boolean(r.completions?.[iso]))) return true;
   }
@@ -266,7 +266,7 @@ export function last7DaysStatus(
   const ref = fromISODate(refIso);
   if (!isValid(ref)) return [];
   // Days before the routine existed weren't missed; show them as neutral.
-  const createdIso = r.createdAt ? toISODate(new Date(r.createdAt)) : '';
+  const createdIso = r.createdAt ? toISODate(logicalDay(new Date(r.createdAt))) : '';
   const out: { iso: string; state: RoutineDotState }[] = [];
   for (let offset = -6; offset <= 0; offset++) {
     const iso = toISODate(addDays(ref, offset));

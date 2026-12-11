@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { Popover } from './Popover';
-import { BottomSheet, SheetGroup } from '../mobile/BottomSheet';
+import { BottomSheet, SheetGroup, useBottomSheetClose } from '../mobile/BottomSheet';
 import { useIsMobile } from '../mobile/useIsMobile';
 
 export interface MenuOption<T extends string> {
@@ -28,6 +28,27 @@ const searchable = (label: string) => label.toLowerCase().replace(/^[^\p{L}\p{N}
  * The whole box (icon included) opens the menu; arrow keys, Home/End, Enter, Escape, Tab
  * and typing a letter work as they do in a native list. On a phone the choices open in a bottom sheet.
  */
+function SheetChoiceList({
+  listRef,
+  label,
+  onListKey,
+  renderChoices,
+}: {
+  listRef: React.RefObject<HTMLDivElement>;
+  label: string;
+  onListKey: (e: React.KeyboardEvent) => void;
+  renderChoices: (close: (after?: () => void) => void) => ReactNode;
+}) {
+  const close = useBottomSheetClose();
+  return (
+    <SheetGroup>
+      <div ref={listRef} role="listbox" aria-label={label} onKeyDown={onListKey} className="menu-select-sheet">
+        {renderChoices(close)}
+      </div>
+    </SheetGroup>
+  );
+}
+
 export function MenuSelect<T extends string>({
   value,
   options,
@@ -65,8 +86,8 @@ export function MenuSelect<T extends string>({
 
   const items = () => [...(list.current?.querySelectorAll<HTMLButtonElement>('.menu-select-option') ?? [])];
   const focusItem = (item: HTMLButtonElement | undefined, center = false) => {
-    // The list scrolls inside the popover; in a bottom sheet the whole sheet scrolls.
-    const box = mobile ? list.current?.closest<HTMLElement>('.sheet') : list.current;
+    // The list scrolls inside the popover; in a bottom sheet the body area scrolls.
+    const box = mobile ? list.current?.closest<HTMLElement>('.sheet-body') : list.current;
     if (!item || !box) return;
     item.focus({ preventScroll: true });
     // Scroll by hand: the menu may still be moving into place, so scrollIntoView could move the page.
@@ -152,7 +173,13 @@ export function MenuSelect<T extends string>({
     }
   };
 
-  const choices = (itemClass: string) =>
+  const pickFromSheet = (v: T, requestClose: (after?: () => void) => void) => {
+    requestClose(() => {
+      if (v !== value) onChange(v);
+    });
+  };
+
+  const choices = (itemClass: string, requestClose?: (after?: () => void) => void) =>
     options.map((o) => (
       <button
         key={o.value}
@@ -163,7 +190,7 @@ export function MenuSelect<T extends string>({
         data-label={o.label}
         title={o.label.length > 40 ? o.label : undefined}
         className={`${itemClass} menu-select-option${o.value === value ? ' is-current' : ''}`}
-        onClick={() => pick(o.value)}
+        onClick={() => (requestClose ? pickFromSheet(o.value, requestClose) : pick(o.value))}
         // The pointer and the keyboard share one highlight, as in a native list. Only a real move
         // counts: a menu that opens under a resting pointer must not jump away from the current choice.
         onMouseMove={(e) => {
@@ -205,11 +232,12 @@ export function MenuSelect<T extends string>({
       {open &&
         (mobile ? (
           <BottomSheet onClose={closeSheet} title={label} label={label}>
-            <SheetGroup>
-              <div ref={list} role="listbox" aria-label={label} onKeyDown={onListKey} className="menu-select-sheet">
-                {choices('sheet-item')}
-              </div>
-            </SheetGroup>
+            <SheetChoiceList
+              listRef={list}
+              label={label}
+              onListKey={onListKey}
+              renderChoices={(close) => choices('sheet-item', close)}
+            />
           </BottomSheet>
         ) : (
           <Popover anchor={btn.current} onClose={() => close(false)} className="menu menu-select-pop">

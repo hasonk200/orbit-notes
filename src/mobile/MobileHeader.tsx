@@ -42,13 +42,13 @@ export function MobileTopBar({ refs }: { refs: SlotRefs }) {
     <div className="m-top">
       <div className="m-top-side" ref={refs.left}>
         {pane.canBack && !isHome && (
-          <button type="button" className="m-circle" onClick={pane.back} aria-label={tr('Back')}>
+          <button type="button" className="m-circle" onClick={pane.back} aria-label={tr('Back')} title={tr('Back')}>
             <ChevronLeft size={22} />
           </button>
         )}
         {/* Only after going back: there is a page to go forward to again. */}
         {pane.canForward && (
-          <button type="button" className="m-circle" onClick={pane.forward} aria-label={tr('Forward')}>
+          <button type="button" className="m-circle" onClick={pane.forward} aria-label={tr('Forward')} title={tr('Forward')}>
             <ChevronRight size={22} />
           </button>
         )}

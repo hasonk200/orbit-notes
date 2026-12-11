@@ -16,6 +16,7 @@ import { UpdateNotice } from './components/AppInstall';
 import { getOrCreateDayNote } from './db/indexers';
 import { todayISO } from './lib/dates';
 import { isComposing } from './lib/keyboard';
+import { dismissTopOverlay } from './lib/overlayBack';
 import { onOpenLocalFile, takePendingLocalFiles } from './lib/native';
 // Sign-in pages need the Firebase SDK; load them only when they are opened.
 const ConnectPage = lazy(() => import('./views/ConnectPage').then((m) => ({ default: m.ConnectPage })));
@@ -165,6 +166,7 @@ export default function App() {
     const onUp = (e: MouseEvent) => {
       if (!side(e)) return;
       e.preventDefault();
+      if (e.button === 3 && dismissTopOverlay()) return;
       const inSplit = !!(e.target as HTMLElement | null)?.closest?.('.pane-split');
       const ctx = (inSplit && splitCtxRef.current) || mainCtxRef.current;
       if (e.button === 3) ctx.back();

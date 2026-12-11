@@ -260,7 +260,7 @@ export function TypeView({ typeId, collectionId }: { typeId: string; collectionI
             <button type="submit" className="btn small primary">
               {tr('Save')}
             </button>
-            <button type="button" className="icon-btn tiny" onClick={() => setEditingCol(false)}>
+            <button type="button" className="icon-btn tiny" onClick={() => setEditingCol(false)} title={tr('Cancel')} aria-label={tr('Cancel')}>
               <X size={14} />
             </button>
           </form>

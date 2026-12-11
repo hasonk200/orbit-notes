@@ -20,7 +20,7 @@ import type { TaskPriority, TaskRec, TaskStatus } from '../db/schema';
 import { createTask, rescheduleTasks, updateTask, updateTasksStatus } from '../db/indexers';
 import { displayTitle, useData, useObjMap, useSpaceObjects, useSpaceTasks, useTypeMap } from '../store/dataStore';
 import { objPath, useOpen } from '../store/pane';
-import { useT } from '../store/uiStore';
+import { useT, useUI } from '../store/uiStore';
 import { dayBucket, relativeTime, shortDate, todayDate, todayISO, toISODate } from '../lib/dates';
 import { includesText } from '../lib/search';
 import { typeLabel } from '../lib/typeLabels';
@@ -49,6 +49,7 @@ function readTab(): DashTab {
 
 export function TasksView() {
   const tr = useT();
+  useUI((s) => s.dayStartHour);
   const tasks = useSpaceTasks();
   const types = useData((s) => s.types);
   const activeObjects = useSpaceObjects();
@@ -488,7 +489,7 @@ export function TasksView() {
                   <button type="submit" className="btn small primary" disabled={!colDraft.trim()}>
                     {tr('Add')}
                   </button>
-                  <button type="button" className="icon-btn tiny" onClick={() => setAddingInCol(null)}>
+                  <button type="button" className="icon-btn tiny" onClick={() => setAddingInCol(null)} title={tr('Cancel')} aria-label={tr('Cancel')}>
                     <X size={13} />
                   </button>
                 </div>
@@ -597,6 +598,8 @@ export function TasksView() {
               <button
                 type="button"
                 className="icon-btn tiny"
+                title={tr('Close')}
+                aria-label={tr('Close')}
                 onClick={() => {
                   setSearch('');
                   setSearchOpen(false);
@@ -944,7 +947,7 @@ export function TasksView() {
         <Modal onClose={() => setNewModalOpen(false)} className="new-task-modal" label={tr('New Task')}>
           <div className="modal-head">
             <h2>{tr('New Task')}</h2>
-            <button type="button" className="icon-btn" onClick={() => setNewModalOpen(false)}>
+            <button type="button" className="icon-btn" onClick={() => setNewModalOpen(false)} title={tr('Close')} aria-label={tr('Close')}>
               <X size={18} />
             </button>
           </div>

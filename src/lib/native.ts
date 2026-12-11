@@ -239,10 +239,11 @@ export function initNative(): void {
   if (isCapacitor()) {
     // The Android WebView draws edge to edge, under the status bar: app.css pads for it (see .capacitor-app).
     document.documentElement.classList.add('capacitor-app');
-    void import('@capacitor/app')
-      .then(({ App }) => {
+    void Promise.all([import('@capacitor/app'), import('./overlayBack')])
+      .then(([{ App }, { dismissTopOverlay }]) => {
         const ignore = () => undefined;
         App.addListener('backButton', ({ canGoBack }) => {
+          if (dismissTopOverlay()) return;
           if (canGoBack && window.history.length > 1) window.history.back();
           else void App.minimizeApp();
         }).catch(ignore);

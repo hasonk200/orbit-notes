@@ -121,6 +121,7 @@ export function TodosView() {
   const tasks = useSpaceTasks();
   const objMap = useObjMap();
   const space = useUI((s) => s.space);
+  useUI((s) => s.dayStartHour);
   const open = useOpen();
 
   const [tab, setTabState] = useState<TodoTab>(readTodoTab);
@@ -311,6 +312,8 @@ export function TodosView() {
               <button
                 type="button"
                 className="icon-btn tiny"
+                title={tr('Close')}
+                aria-label={tr('Close')}
                 onClick={() => {
                   setSearch('');
                   setSearchOpen(false);

@@ -4242,6 +4242,14 @@ span.olink-card {
 .upcoming .task-row-main {
   flex: 1 1 130px;
 }
+.upcoming .task-src {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
 .upcoming .task-row .kind-pill,
 .upcoming .task-row .prio-chip,
 .upcoming .task-row .task-due {
@@ -4257,10 +4265,15 @@ span.olink-card {
   bottom: 4px;
 }
 
-/* To-do page on phones: keep the four tabs on one line */
+/* To-do page on phones: keep the four tabs on one line without clipping badges */
 @media (max-width: 600px) {
+  .todos-page .tasks-tabs-bar {
+    min-width: 0;
+  }
   .todos-page .tasks-tabs {
     flex-wrap: nowrap;
+    max-width: 100%;
+    min-width: 0;
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -4269,7 +4282,17 @@ span.olink-card {
   }
   .todos-page .tasks-tab {
     flex: none;
-    padding-inline: 8px;
+    gap: 3px;
+    padding: 5px 6px;
+    font-size: 12px;
+  }
+  .todos-page .tasks-tab svg {
+    width: 13px;
+    height: 13px;
+  }
+  .todos-page .tasks-tab-badge {
+    min-width: 16px;
+    padding: 0 4px;
   }
 }
 
@@ -5280,12 +5303,15 @@ img.connect-logo {
   right: 0;
   z-index: 20;
   display: grid;
-  grid-template-columns: minmax(48px, auto) minmax(0, 1fr) minmax(48px, auto);
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding: 10px 12px 14px;
   pointer-events: none;
   background: linear-gradient(var(--bg) 62%, color-mix(in srgb, var(--bg) 0%, transparent));
+}
+.m-top:has(.m-top-center:empty) {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 .m-top button,
 .m-top a,
@@ -5297,6 +5323,7 @@ img.connect-logo {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 .m-top-side.is-right {
   justify-content: flex-end;
@@ -5305,6 +5332,9 @@ img.connect-logo {
   display: flex;
   justify-content: center;
   min-width: 0;
+}
+.m-top-center:empty {
+  display: none;
 }
 .m-circle {
   display: grid;
@@ -5325,6 +5355,8 @@ img.connect-logo {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
   height: 46px;
   padding: 0 6px;
   border: 1px solid var(--line);
@@ -5337,10 +5369,13 @@ img.connect-logo {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   height: 36px;
   padding: 0 8px;
   border-radius: 999px;
   color: inherit;
+  white-space: nowrap;
 }
 .m-pill > button:active {
   background: var(--surface-2);
@@ -5351,12 +5386,17 @@ img.connect-logo {
   background: var(--line);
 }
 .m-brand {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 650;
   font-size: 16px;
   color: var(--text);
 }
 .m-brand-mark {
   display: grid;
+  flex: none;
   place-items: center;
   width: 32px;
   height: 32px;
@@ -5470,48 +5510,79 @@ img.connect-logo {
   display: flex;
   align-items: flex-end;
   background: rgba(10, 10, 10, 0.34);
-  animation: sheet-fade 0.2s ease-out;
+  opacity: 0;
+  transition: opacity 220ms var(--ease-out);
+  touch-action: none;
+  overscroll-behavior: contain;
+}
+.sheet-backdrop.is-open {
+  opacity: 1;
+}
+.sheet-backdrop.is-closing {
+  opacity: 0;
 }
 .sheet {
+  display: flex;
+  flex-direction: column;
   width: 100%;
   max-height: 88vh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 8px 14px calc(20px + env(safe-area-inset-bottom));
+  overflow: hidden;
+  padding: 0;
   border-radius: 24px 24px 0 0;
   background: var(--bg);
   box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.18);
   outline: none;
-  animation: sheet-up 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
-  transition: transform 0.2s ease;
+  transform: translateY(100%);
+  transition: transform 280ms var(--ease-out);
+  will-change: transform;
   box-sizing: border-box;
 }
-@keyframes sheet-up {
-  from { transform: translateY(100%); }
-  to { transform: none; }
+.sheet.is-open {
+  transform: translateY(0);
 }
-@keyframes sheet-fade {
-  from { opacity: 0; }
-  to { opacity: 1; }
+.sheet.is-closing {
+  transform: translateY(100%);
+  transition: transform 220ms cubic-bezier(0.4, 0, 1, 1);
 }
 @media (prefers-reduced-motion: reduce) {
   .sheet,
   .sheet-backdrop {
-    animation: none;
+    transition: none !important;
   }
+}
+.sheet-head {
+  flex: none;
+  padding: 10px 14px 8px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.sheet-head.has-title {
+  padding-bottom: 4px;
 }
 .sheet-handle {
   width: 42px;
   height: 5px;
-  margin: 4px auto 16px;
+  margin: 0 auto 12px;
   border-radius: 999px;
   background: var(--line-strong);
 }
+.sheet-head:not(.has-title) .sheet-handle {
+  margin-bottom: 4px;
+}
 .sheet-title {
-  margin: 0 0 18px;
-  font-size: 20px;
-  font-weight: 700;
+  margin: 0 0 10px;
+  font-size: 17px;
+  font-weight: 600;
   text-align: center;
+}
+.sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 14px calc(20px + env(safe-area-inset-bottom));
 }
 .sheet-group {
   margin-bottom: 12px;
@@ -5622,9 +5693,21 @@ img.connect-logo {
 .kb-pill:not(.kb-done) {
   flex: 1;
   min-width: 0;
-  justify-content: space-between;
+  justify-content: flex-start;
   overflow-x: auto;
   scrollbar-width: none;
+}
+.kb-pill.kb-fade-right {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+}
+.kb-pill.kb-fade-left {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 22px), transparent);
+}
+.kb-pill.kb-fade-both {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 22px, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 22px, #000 calc(100% - 22px), transparent);
 }
 .kb-pill::-webkit-scrollbar {
   display: none;
@@ -8593,6 +8676,14 @@ body.is-marquee-selecting * {
 .wst-link-chev {
   color: var(--muted);
 }
+.wst-links-sep {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--line);
+}
+.wst-head-action {
+  flex: none;
+}
 .wst-badge {
   min-width: 20px;
   padding: 0 6px;
@@ -8698,7 +8789,7 @@ body.is-marquee-selecting * {
 .toast-stack {
   position: fixed;
   left: 50%;
-  bottom: 18px;
+  bottom: calc(18px + var(--backup-banner-h, 0px));
   transform: translateX(-50%);
   z-index: 45;
   display: flex;
@@ -8707,6 +8798,7 @@ body.is-marquee-selecting * {
   gap: 8px;
   max-width: calc(100vw - 32px);
   pointer-events: none;
+  transition: bottom var(--dur) var(--ease-out);
 }
 .toast {
   display: flex;
@@ -8730,7 +8822,7 @@ body.is-marquee-selecting * {
   white-space: nowrap;
 }
 .app.is-mobile .toast-stack {
-  bottom: calc(92px + env(safe-area-inset-bottom));
+  bottom: calc(92px + env(safe-area-inset-bottom) + var(--backup-banner-h, 0px));
 }
 
 /* ---------- phone "+" sheet: quick to-do at the top ---------- */
