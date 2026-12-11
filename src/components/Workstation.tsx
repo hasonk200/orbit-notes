@@ -11,6 +11,7 @@ import {
   CircleCheck,
   Eye,
   EyeOff,
+  FilePlus2,
   GripVertical,
   ImagePlus,
   Link2,
@@ -21,9 +22,9 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import type { JSONContent, Obj } from '../db/schema';
-import { createTask, getOrCreateDaily, saveObject } from '../db/indexers';
-import { dateLabel, fromISODate, todayISO } from '../lib/dates';
+import type { Obj } from '../db/schema';
+import { createObject, createTask, getOrCreateDaily, saveObject } from '../db/indexers';
+import { dateLabel, fromISODate, todayDate, todayISO } from '../lib/dates';
 import { isRoutineDoneForDate, isRoutineDueOnDate, routineDateFor } from '../lib/routines';
 import { classifyTaskKind, parseQuickTaskInput } from '../lib/tasks';
 import {
@@ -32,14 +33,15 @@ import {
   diaryTemplate,
   defaultLayout,
   isDefaultLayout,
+  linkedNoteContent,
   MAX_WORKSTATION_QUOTE,
   moveBlock,
   normalizeLayout,
   sameLayout,
-  shiftDate,
   stepBlock,
   toggleBlock,
   visibleBlocks,
+  workstationDiaryDays,
   workstationNotes,
   workstationTasks,
   writeDiarySection,
@@ -48,9 +50,9 @@ import {
   type WorkstationColumn,
   type WorkstationLayout,
 } from '../lib/workstation';
-import { useData, useObjMap, useSpaceRoutines, useTypeMap } from '../store/dataStore';
-import { useOpen } from '../store/pane';
-import { useT } from '../store/uiStore';
+import { displayTitle, useData, useObjMap, useSpaceRoutines, useTypeMap } from '../store/dataStore';
+import { objPath, useOpen } from '../store/pane';
+import { useT, useUI } from '../store/uiStore';
 import { WeekStrip } from '../mobile/WeekStrip';
 import { ActionSheet, type MenuAction } from '../mobile/BottomSheet';
 import { useIsMobile } from '../mobile/useIsMobile';
@@ -182,6 +184,7 @@ function BlockShell({
   title,
   icon,
   count,
+  action,
   card = true,
   collapsed,
   dragging,
@@ -197,6 +200,7 @@ function BlockShell({
   title?: string;
   icon: ReactNode;
   count?: number;
+  action?: ReactNode;
   card?: boolean;
   collapsed: boolean;
   dragging: boolean;
@@ -234,6 +238,7 @@ function BlockShell({
             <ChevronRight size={16} className="wst-chevron" />
           </button>
         </h4>
+        {action && <div className="wst-head-action">{action}</div>}
       </header>
       <div id={bodyId} className="wst-block-body" hidden={collapsed}>
         {children}
@@ -258,12 +263,14 @@ export function WorkstationBoard({ obj }: { obj: Obj }) {
   const routines = useSpaceRoutines();
   const objMap = useObjMap();
   const typeMap = useTypeMap();
+  useUI((s) => s.dayStartHour);
   const today = todayISO();
   const [week, setWeek] = useState(today);
   const [draft, setDraft] = useState('');
 
   const { open: openTasks, done } = useMemo(() => workstationTasks(obj.id, tasks, objMap), [obj.id, tasks, objMap]);
   const notes = useMemo(() => workstationNotes(obj.id, links, objMap), [obj.id, links, objMap]);
+  const projectDays = useMemo(() => workstationDiaryDays(obj.id, links, objMap), [obj.id, links, objMap]);
   const dailyDays = useMemo(() => new Set(objects.filter((o) => o.dailyDate && !o.deletedAt && o.typeId === 'daily').map((o) => o.dailyDate!)), [objects]);
 
   // Same counts as the phone home screen, so "today" means the same thing everywhere.
@@ -610,20 +617,25 @@ export function WorkstationBoard({ obj }: { obj: Obj }) {
     open(`/calendar?mode=day&date=${iso}`);
   };
 
-  // A project with a 「日記範本」 heading: 「今日日記」 opens the shift's day at this project's section.
-  const template = useMemo(() => diaryTemplate(obj.content), [obj.content]);
-  const openDiary = async (t: JSONContent[]) => {
+  // Every workstation's diary shortcut opens the day's note at a collapsible [[project]] section.
+  const template = useMemo(() => diaryTemplate(obj.content) ?? [], [obj.content]);
+  const openDiary = async (iso = today) => {
     const now = new Date();
-    const day = await getOrCreateDaily(shiftDate(now));
+    const day = await getOrCreateDaily(iso);
     const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     let atEnd = false;
     await saveObject(day.id, (cur) => {
-      const r = writeDiarySection(cur.content, obj, t, hhmm);
+      const r = writeDiarySection(cur.content, obj, template, hhmm);
       atEnd = r.atEnd;
       return r.doc === cur.content ? {} : { content: r.doc };
     });
     if (atEnd) openWithCaretAtEnd(day.id);
     open(`/calendar?mode=day&date=${day.dailyDate}`);
+  };
+
+  const createLinkedNote = async () => {
+    const created = await createObject('page', { content: linkedNoteContent(obj.id) });
+    open(objPath(created.id) + '?new=1');
   };
 
   const add = async () => {
@@ -633,7 +645,8 @@ export function WorkstationBoard({ obj }: { obj: Obj }) {
     setDraft('');
   };
 
-  const now = new Date();
+  const now = todayDate();
+  const projectLabel = displayTitle(obj, tr);
   const sameWeek = (a: string, b: string) => {
     const start = (iso: string) => {
       const d = fromISODate(iso);
@@ -659,11 +672,12 @@ export function WorkstationBoard({ obj }: { obj: Obj }) {
           <BlockShell key={id} {...shell} icon={<CalendarDays size={16} />} title={dateLabel(now, tr, 'EEEE, MMMM d', 'M月d日 EEEE')}>
             <WeekStrip
               selected={week}
-              marks={dailyDays}
+              marks={projectDays}
               onSelect={(iso) => {
-                // A tap inside the week opens that day; a swipe moves to another week.
-                if (sameWeek(iso, week)) void openDay(iso);
-                else setWeek(iso);
+                // Today or an unwritten day opens with this project's [[link]] section; existing past days open as-is.
+                if (!sameWeek(iso, week)) setWeek(iso);
+                else if (iso === today || (!projectDays.has(iso) && !dailyDays.has(iso))) void openDiary(iso);
+                else void openDay(iso);
               }}
             />
           </BlockShell>
@@ -672,11 +686,17 @@ export function WorkstationBoard({ obj }: { obj: Obj }) {
         return (
           <BlockShell key={id} {...shell} icon={<Zap size={16} />}>
             <div className="wst-links">
-              <button type="button" className="wst-link" onClick={() => void (template ? openDiary(template) : openDay(today))}>
+              <button type="button" className="wst-link" onClick={() => void openDiary(today)}>
                 <CalendarDays size={16} />
-                <span>{template ? `${tr('Today’s note')} · ${obj.title}` : tr('Today’s note')}</span>
+                <span>{`${tr('Today’s note')} · ${projectLabel}`}</span>
                 <ChevronRight size={16} className="wst-link-chev" />
               </button>
+              <button type="button" className="wst-link" onClick={() => void createLinkedNote()}>
+                <FilePlus2 size={16} />
+                <span>{tr('New linked note')}</span>
+                <ChevronRight size={16} className="wst-link-chev" />
+              </button>
+              <div className="wst-links-sep" role="separator" />
               <button type="button" className="wst-link" onClick={(e) => open('/todos', e)}>
                 <CircleCheck size={16} />
                 <span>{tr('To-do')}</span>
@@ -725,12 +745,23 @@ export function WorkstationBoard({ obj }: { obj: Obj }) {
         );
       case 'notes':
         return (
-          <BlockShell key={id} {...shell} card={false} icon={<Link2 size={16} />} count={notes.length}>
+          <BlockShell
+            key={id}
+            {...shell}
+            card={false}
+            icon={<Link2 size={16} />}
+            count={notes.length}
+            action={
+              <button type="button" className="btn-ghost small" onClick={() => void createLinkedNote()}>
+                <Plus size={14} /> {tr('New')}
+              </button>
+            }
+          >
             {notes.length === 0 ? (
-              <p className="empty-inline">
+              <div className="empty-inline">
                 <strong>{tr('No linked notes yet.')}</strong>
-                <span>{tr('Type [[ in the note below to link a project or page; it shows up here as a card.')}</span>
-              </p>
+                <span>{tr('Create a linked note above, or type [[ in any note to connect it here.')}</span>
+              </div>
             ) : (
               <div className="card-grid">
                 {notes.map((n) => (

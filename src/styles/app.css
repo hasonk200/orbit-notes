@@ -8641,6 +8641,14 @@ body.is-marquee-selecting * {
 .wst-link-chev {
   color: var(--muted);
 }
+.wst-links-sep {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--line);
+}
+.wst-head-action {
+  flex: none;
+}
 .wst-badge {
   min-width: 20px;
   padding: 0 6px;

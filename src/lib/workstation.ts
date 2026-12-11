@@ -154,18 +154,50 @@ export function workstationTasks(id: string, tasks: TaskRec[], objMap: Map<strin
   return { open, done };
 }
 
-/** Notes the workstation links to (in its text or its properties), most recently edited first. Day notes are left out. */
-export function workstationNotes<T extends Pick<Obj, 'id' | 'typeId' | 'deletedAt' | 'updatedAt'>>(id: string, links: Pick<LinkRec, 'fromId' | 'toId'>[], objMap: Map<string, T>): T[] {
+/** Notes linked with this workstation (outgoing or incoming), most recently edited first. Day notes are left out. */
+export function workstationNotes<T extends Pick<Obj, 'id' | 'typeId' | 'deletedAt' | 'updatedAt'>>(
+  id: string,
+  links: Pick<LinkRec, 'fromId' | 'toId'>[],
+  objMap: Map<string, T>,
+): T[] {
   const seen = new Set<string>();
   const out: T[] = [];
   for (const l of links) {
-    if (l.fromId !== id || l.toId === id || seen.has(l.toId)) continue;
-    seen.add(l.toId);
-    const o = objMap.get(l.toId);
+    const otherId = l.fromId === id ? l.toId : l.toId === id ? l.fromId : '';
+    if (!otherId || otherId === id || seen.has(otherId)) continue;
+    seen.add(otherId);
+    const o = objMap.get(otherId);
     if (!o || o.deletedAt || o.typeId === 'daily') continue;
     out.push(o);
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** Dates of non-deleted daily notes linked to or from this workstation. */
+export function workstationDiaryDays<T extends Pick<Obj, 'id' | 'typeId' | 'dailyDate' | 'deletedAt'>>(
+  id: string,
+  links: Pick<LinkRec, 'fromId' | 'toId'>[],
+  objMap: Map<string, T>,
+): Set<string> {
+  const days = new Set<string>();
+  for (const l of links) {
+    const otherId = l.fromId === id ? l.toId : l.toId === id ? l.fromId : '';
+    if (!otherId || otherId === id) continue;
+    const o = objMap.get(otherId);
+    if (o && !o.deletedAt && o.typeId === 'daily' && o.dailyDate) days.add(o.dailyDate);
+  }
+  return days;
+}
+
+/** Starter document for a new note created from a workstation, pre-linked to the project. */
+export function linkedNoteContent(projectId: string): JSONContent {
+  return {
+    type: 'doc',
+    content: [
+      { type: 'paragraph', content: [{ type: 'objectLink', attrs: { id: projectId, display: 'inline' } }] },
+      { type: 'paragraph' },
+    ],
+  };
 }
 
 // ---------- project diary: 「今日日記」 writes a section in the day's note ----------
@@ -236,10 +268,13 @@ export function writeDiarySection(doc: JSONContent | undefined, project: { id: s
   const s = sectionAt(blocks, project.title);
   if (!s) {
     const empty = blocks.length === 1 && isEmptyLine(blocks[0]);
+    const starter: JSONContent[] = template.length
+      ? template
+      : [{ type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: `${hhmm} ` }] }] }] }];
     const group = {
       type: 'blockGroup',
       attrs: { groupId: '', title: project.title.trim(), collapsed: false, groupTasks: true },
-      content: [{ type: 'paragraph', content: [{ type: 'objectLink', attrs: { id: project.id, display: 'inline' } }] }, ...template],
+      content: [{ type: 'paragraph', content: [{ type: 'objectLink', attrs: { id: project.id, display: 'inline' } }] }, ...starter],
     };
     const add = assignTaskIds({ type: 'doc', content: [group] }, true).content ?? [];
     return { doc: { ...doc, type: 'doc', content: [...(empty ? [] : blocks), ...add] }, atEnd: true };
