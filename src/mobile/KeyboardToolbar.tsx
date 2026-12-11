@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AtSign, ChevronDown, Hash, IndentDecrease, IndentIncrease, Keyboard, Layers, Link2, List, ListChecks, ListOrdered, Pilcrow, Plus, Redo2, SquareDashedMousePointer, Undo2 } from 'lucide-react';
 import type { Editor } from '@tiptap/react';
 import { useT } from '../store/uiStore';
@@ -70,7 +70,28 @@ export function KeyboardToolbar() {
   const editor = useActiveEditor((s) => s.editor);
   const inset = useKeyboardInset();
   const [listMenu, setListMenu] = useState(false);
+  const [fade, setFade] = useState<'none' | 'left' | 'right' | 'both'>('none');
+  const pillRef = useRef<HTMLDivElement>(null);
   const [, force] = useState(0);
+
+  const updateFade = useCallback(() => {
+    const el = pillRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 4;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    const next = left && right ? 'both' : left ? 'left' : right ? 'right' : 'none';
+    setFade((cur) => (cur === next ? cur : next));
+  }, []);
+
+  useEffect(() => {
+    const el = pillRef.current;
+    if (!el) return;
+    updateFade();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(updateFade);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [editor, updateFade]);
 
   useEffect(() => {
     if (!editor) return setListMenu(false);
@@ -130,7 +151,11 @@ export function KeyboardToolbar() {
           ))}
         </div>
       )}
-      <div className="kb-pill">
+      <div
+        ref={pillRef}
+        onScroll={updateFade}
+        className={`kb-pill${fade !== 'none' ? ` kb-fade-${fade}` : ''}`}
+      >
         {btn(tr('Undo'), <Undo2 size={18} />, () => editor.chain().focus().undo().run(), undefined, !editor.can().undo())}
         {btn(tr('Redo'), <Redo2 size={18} />, () => editor.chain().focus().redo().run(), 'kb-sep', !editor.can().redo())}
         {btn(tr('Outdent'), <IndentDecrease size={19} />, () => indent(editor, false))}

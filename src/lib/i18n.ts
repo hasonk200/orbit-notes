@@ -884,7 +884,7 @@ export const zhHant: Record<string, string> = {
   "Done selecting": "完成選取",
   "Tap blocks to select": "點一下區塊來選取",
   "Routines": "例行任務",
-  "Daily habits, weekend check-ins, and repeating missions.": "每日習慣、週末例行檢查同定期重複任務。",
+  "Daily habits, weekend check-ins, and repeating missions.": "每日習慣、週末例行檢查與定期重複任務。",
   "Filter routines…": "篩選例行任務…",
   "All routines done for today!": "今天的例行任務全部完成了！",
   "{done} of {total} done today": "今天已完成 {done}/{total}",

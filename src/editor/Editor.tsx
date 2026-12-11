@@ -23,6 +23,7 @@ import { LiveSearch } from './extensions/LiveSearch';
 import { onJump, takeJump } from './jump';
 import { editorBlurred, editorFocused } from '../mobile/activeEditor';
 import { registerNoteEditor } from './noteEditors';
+import { usePane } from '../store/pane';
 import { posAtPath } from '../lib/supertags';
 import { TextSelection } from '@tiptap/pm/state';
 import { BlobImage } from './extensions/BlobImage';
@@ -738,6 +739,7 @@ export function ObjectEditor({ obj, autofocus, placeholder }: { obj: Obj; autofo
     }
   }, [obj.content]);
 
+  const { pane } = usePane();
   // Let the note's toolbar (undo / redo buttons) find this editor.
   const unregisterEditor = useRef<(() => void) | null>(null);
   useEffect(() => () => unregisterEditor.current?.(), []);
@@ -745,10 +747,10 @@ export function ObjectEditor({ obj, autofocus, placeholder }: { obj: Obj; autofo
     (e: Editor) => {
       editorRef.current = e;
       unregisterEditor.current?.();
-      unregisterEditor.current = registerNoteEditor(id, e);
+      unregisterEditor.current = registerNoteEditor(id, e, pane);
       focusEndIfAsked(id, e);
     },
-    [id],
+    [id, pane],
   );
 
   return (

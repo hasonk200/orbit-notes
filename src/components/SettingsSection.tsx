@@ -28,8 +28,8 @@ function writeOpen(id: string, open: boolean) {
  * current state, so the page can be scanned without opening anything. It remembers which cards
  * were open, and a link to /settings#id opens and scrolls to that card.
  */
-export function SettingsSection({ id, icon, tone, title, summary, children }: { id: string; icon: ReactNode; tone?: string; title: string; summary?: ReactNode; children: ReactNode }) {
-  const [open, setOpen] = useState(() => readOpen().includes(id) || (typeof window !== 'undefined' && window.location.hash === '#' + id));
+export function SettingsSection({ id, icon, tone, title, summary, defaultOpen = false, children }: { id: string; icon: ReactNode; tone?: string; title: string; summary?: ReactNode; defaultOpen?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(() => defaultOpen || readOpen().includes(id) || (typeof window !== 'undefined' && window.location.hash === '#' + id));
   const ref = useRef<HTMLElement>(null);
 
   useEffect(() => {

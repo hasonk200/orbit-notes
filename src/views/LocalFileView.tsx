@@ -244,7 +244,7 @@ export function LocalFileView({ path }: { path: string | null }) {
               <h3>{tr('Save Markdown file')}</h3>
               <p className="muted small">{tr('Choose where to save your changes.')}</p>
             </div>
-            <button type="button" className="icon-btn" onClick={() => setSaveOpen(false)} disabled={saving} aria-label={tr('Close')}>
+            <button type="button" className="icon-btn" onClick={() => setSaveOpen(false)} disabled={saving} title={tr('Close')} aria-label={tr('Close')}>
               <X size={16} />
             </button>
           </div>

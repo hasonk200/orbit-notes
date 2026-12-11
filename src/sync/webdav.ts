@@ -329,7 +329,7 @@ function setState(s: Partial<WebDavState>) {
 
 /** Sync now (or right after the sync that's already running). */
 export function syncWebDav(): Promise<void> {
-  if (!config) return Promise.resolve();
+  if (!config || paused) return Promise.resolve();
   if (running) {
     again = true;
     return running;

@@ -4242,6 +4242,14 @@ span.olink-card {
 .upcoming .task-row-main {
   flex: 1 1 130px;
 }
+.upcoming .task-src {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
 .upcoming .task-row .kind-pill,
 .upcoming .task-row .prio-chip,
 .upcoming .task-row .task-due {
@@ -4257,10 +4265,15 @@ span.olink-card {
   bottom: 4px;
 }
 
-/* To-do page on phones: keep the four tabs on one line */
+/* To-do page on phones: keep the four tabs on one line without clipping badges */
 @media (max-width: 600px) {
+  .todos-page .tasks-tabs-bar {
+    min-width: 0;
+  }
   .todos-page .tasks-tabs {
     flex-wrap: nowrap;
+    max-width: 100%;
+    min-width: 0;
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -4269,7 +4282,8 @@ span.olink-card {
   }
   .todos-page .tasks-tab {
     flex: none;
-    padding-inline: 8px;
+    gap: 4px;
+    padding: 5px 7px;
   }
 }
 
@@ -5670,9 +5684,21 @@ img.connect-logo {
 .kb-pill:not(.kb-done) {
   flex: 1;
   min-width: 0;
-  justify-content: space-between;
+  justify-content: flex-start;
   overflow-x: auto;
   scrollbar-width: none;
+}
+.kb-pill.kb-fade-right {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+}
+.kb-pill.kb-fade-left {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 22px), transparent);
+}
+.kb-pill.kb-fade-both {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 22px, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 22px, #000 calc(100% - 22px), transparent);
 }
 .kb-pill::-webkit-scrollbar {
   display: none;
@@ -8754,7 +8780,7 @@ body.is-marquee-selecting * {
 .toast-stack {
   position: fixed;
   left: 50%;
-  bottom: 18px;
+  bottom: calc(18px + var(--backup-banner-h, 0px));
   transform: translateX(-50%);
   z-index: 45;
   display: flex;
@@ -8763,6 +8789,7 @@ body.is-marquee-selecting * {
   gap: 8px;
   max-width: calc(100vw - 32px);
   pointer-events: none;
+  transition: bottom var(--dur) var(--ease-out);
 }
 .toast {
   display: flex;
@@ -8786,7 +8813,7 @@ body.is-marquee-selecting * {
   white-space: nowrap;
 }
 .app.is-mobile .toast-stack {
-  bottom: calc(92px + env(safe-area-inset-bottom));
+  bottom: calc(92px + env(safe-area-inset-bottom) + var(--backup-banner-h, 0px));
 }
 
 /* ---------- phone "+" sheet: quick to-do at the top ---------- */

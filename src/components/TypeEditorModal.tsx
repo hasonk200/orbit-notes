@@ -112,7 +112,7 @@ export function TypeEditorModal({ typeId }: { typeId: string }) {
     <Modal onClose={close} className="type-editor" label={existing ? tr("Edit {type}", { type: typeLabel(existing, tr) }) : tr('New object type')}>
       <div className="modal-head">
         <h2>{existing ? tr('Edit {type}', { type: typeLabel(existing, tr) }) : tr('New object type')}</h2>
-        <button type="button" className="icon-btn" onClick={close}>
+        <button type="button" className="icon-btn" onClick={close} title={tr('Close')} aria-label={tr('Close')}>
           <X size={18} />
         </button>
       </div>

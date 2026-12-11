@@ -61,6 +61,7 @@ export function MobileHome() {
   const pinned = useData((s) => s.pinned);
   const objMap = useObjMap();
   const { theme, setTheme, setTypeEditor, setPalette } = useUI();
+  useUI((s) => s.dayStartHour);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const { note } = useRefresh();
 

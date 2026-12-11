@@ -1,4 +1,4 @@
-import { addDays, format, parseISO } from 'date-fns';
+import { addDays, isValid, parseISO } from 'date-fns';
 import { ArrowDownLeft, Calendar, CheckCircle2, ExternalLink, Flag, FolderOpen, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { TaskRec, TaskStatus } from '../db/schema';
@@ -54,9 +54,9 @@ export function TaskCard({
     if (iso === yesterday) return tr('Yesterday');
     try {
       const d = parseISO(iso);
-      return dateLabel(d, tr, 'MMMM d, yyyy', 'yyyy年M月d日');
+      return isValid(d) ? dateLabel(d, tr, 'MMMM d, yyyy', 'yyyy年M月d日') : iso;
     } catch {
-      return format(new Date(), 'MMMM d, yyyy');
+      return iso;
     }
   };
 

@@ -12,6 +12,7 @@ import { TaskRow } from './TaskRow';
 /** The next week's open tasks and to-dos, as shown beside the diary and the task pages. */
 export function UpcomingTasks() {
   const tr = useT();
+  useUI((s) => s.dayStartHour);
   const tasks = useSpaceTasks();
   const objMap = useObjMap();
   const today = todayISO();

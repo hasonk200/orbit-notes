@@ -49,7 +49,7 @@ import { typeLabel } from '../lib/typeLabels';
 import { TaskTabs } from '../mobile/TaskTabs';
 import { displayTitle, useActiveObjects, useObjMap, useSpaceRoutines, useTypeMap } from '../store/dataStore';
 import { objPath, useOpen } from '../store/pane';
-import { useT } from '../store/uiStore';
+import { useT, useUI } from '../store/uiStore';
 
 type RoutineTab = 'today' | 'daily' | 'weekly' | 'monthly' | 'all';
 
@@ -80,6 +80,7 @@ function timeSlotLabel(slot: RoutineTimeSlot | undefined): string {
 
 export function RoutinesView() {
   const tr = useT();
+  useUI((s) => s.dayStartHour);
   const routines = useSpaceRoutines();
   const activeObjects = useActiveObjects();
   const objMap = useObjMap();
@@ -443,6 +444,8 @@ export function RoutinesView() {
               <button
                 type="button"
                 className="icon-btn tiny"
+                title={tr('Close')}
+                aria-label={tr('Close')}
                 onClick={() => {
                   setSearch('');
                   setSearchOpen(false);
@@ -702,7 +705,7 @@ export function RoutinesView() {
         >
           <div className="modal-head">
             <h2>{editingId ? tr('Edit routine') : tr('New routine')}</h2>
-            <button type="button" className="icon-btn" onClick={() => setModalOpen(false)}>
+            <button type="button" className="icon-btn" onClick={() => setModalOpen(false)} title={tr('Close')} aria-label={tr('Close')}>
               <X size={18} />
             </button>
           </div>
