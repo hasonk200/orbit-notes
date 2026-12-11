@@ -5,7 +5,7 @@ import { spaceOf } from '../lib/spaces';
 import { useData, useObjMap } from '../store/dataStore';
 import { useT, useUI } from '../store/uiStore';
 import { useIsMobile } from '../mobile/useIsMobile';
-import { BottomSheet, SheetGroup, SheetItem } from '../mobile/BottomSheet';
+import { BottomSheet, SheetGroup, SheetItem, useBottomSheetClose } from '../mobile/BottomSheet';
 import { refreshFromHome, useRefresh } from '../mobile/refresh';
 import { OrbitLogo } from './OrbitLogo';
 import { Popover } from './Popover';
@@ -112,6 +112,23 @@ function SpaceChoices({ onPick, mobile }: { onPick: (s: Space) => void; mobile: 
   );
 }
 
+function MobileSpaceSheet({ onPick }: { onPick: (s: Space) => void }) {
+  const tr = useT();
+  const close = useBottomSheetClose();
+  return (
+    <>
+      <SpaceChoices onPick={(s) => close(() => onPick(s))} mobile />
+      <SheetGroup>
+        <SheetItem
+          icon={<RefreshCw size={20} />}
+          label={tr('Refresh Orbit')}
+          onClick={() => close(() => void refreshFromHome())}
+        />
+      </SheetGroup>
+    </>
+  );
+}
+
 /**
  * The pill in the top-left corner: shows the space you are in and switches between
  * "My space" and the "AI workspace". On phones it also keeps "Refresh Orbit", which the pill used to do.
@@ -145,17 +162,7 @@ export function SpaceSwitcher() {
         </button>
         {open && (
           <BottomSheet onClose={() => setOpen(false)} title={tr('Switch space')} label={tr('Switch space')}>
-            <SpaceChoices onPick={pick} mobile />
-            <SheetGroup>
-              <SheetItem
-                icon={<RefreshCw size={20} />}
-                label={tr('Refresh Orbit')}
-                onClick={() => {
-                  setOpen(false);
-                  void refreshFromHome();
-                }}
-              />
-            </SheetGroup>
+            <MobileSpaceSheet onPick={(s) => switchSpace(s, true)} />
           </BottomSheet>
         )}
       </div>

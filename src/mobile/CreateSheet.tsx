@@ -7,37 +7,38 @@ import { typeLabel } from '../lib/typeLabels';
 import { useData } from '../store/dataStore';
 import { objPath, useOpen } from '../store/pane';
 import { useT, useUI } from '../store/uiStore';
-import { BottomSheet } from './BottomSheet';
+import { BottomSheet, useBottomSheetClose } from './BottomSheet';
 import { addQuickTodo } from '../components/quickTodo';
 
-/** The "+" sheet on phones: a quick to-do box, then one tile per object type, today's daily note, routines and a new type. */
-export function CreateSheet({ onClose }: { onClose: () => void }) {
+function CreateSheetContent() {
   const tr = useT();
   const space = useUI((s) => s.space);
   const types = creatableTypes(useData((s) => s.types), useData((s) => s.objects), space);
   const open = useOpen();
   const setTypeEditor = useUI((s) => s.setTypeEditor);
+  const closeSheet = useBottomSheetClose();
   const [todo, setTodo] = useState('');
 
   const addTodo = async () => {
     if (!todo.trim()) return;
     const added = await addQuickTodo(todo, { tr, space, open });
-    if (added) onClose();
+    if (added) closeSheet();
   };
 
-  const create = async (typeId: string) => {
-    onClose();
-    if (typeId === 'daily' || typeId === AI_LOG_TYPE) {
-      await getOrCreateDayNote(todayISO());
-      open(`/calendar?mode=day&date=${todayISO()}`);
-      return;
-    }
-    const o = await createObject(typeId);
-    open(objPath(o.id) + '?new=1');
+  const create = (typeId: string) => {
+    closeSheet(async () => {
+      if (typeId === 'daily' || typeId === AI_LOG_TYPE) {
+        await getOrCreateDayNote(todayISO());
+        open(`/calendar?mode=day&date=${todayISO()}`);
+        return;
+      }
+      const o = await createObject(typeId);
+      open(objPath(o.id) + '?new=1');
+    });
   };
 
   return (
-    <BottomSheet onClose={onClose} title={tr('Create')} label={tr('Create')}>
+    <>
       <form
         className="create-quick"
         onSubmit={(e) => {
@@ -57,7 +58,7 @@ export function CreateSheet({ onClose }: { onClose: () => void }) {
         </button>
       </form>
       <div className="create-grid">
-        <button type="button" className="create-tile" onClick={() => void create('daily')}>
+        <button type="button" className="create-tile" onClick={() => create('daily')}>
           <span className="create-tile-icon is-today">
             <CalendarDays size={20} />
           </span>
@@ -66,10 +67,7 @@ export function CreateSheet({ onClose }: { onClose: () => void }) {
         <button
           type="button"
           className="create-tile"
-          onClick={() => {
-            onClose();
-            open('/routines');
-          }}
+          onClick={() => closeSheet(() => open('/routines'))}
         >
           <span className="create-tile-icon is-routine">
             <Repeat size={20} />
@@ -78,7 +76,7 @@ export function CreateSheet({ onClose }: { onClose: () => void }) {
         </button>
         {types
           .map((t) => (
-            <button key={t.id} type="button" className="create-tile" onClick={() => void create(t.id)}>
+            <button key={t.id} type="button" className="create-tile" onClick={() => create(t.id)}>
               <span className="create-tile-icon" style={{ ['--type-color' as string]: t.color }}>
                 {t.icon}
               </span>
@@ -88,10 +86,7 @@ export function CreateSheet({ onClose }: { onClose: () => void }) {
         <button
           type="button"
           className="create-tile is-new"
-          onClick={() => {
-            onClose();
-            setTypeEditor('new');
-          }}
+          onClick={() => closeSheet(() => setTypeEditor('new'))}
         >
           <span className="create-tile-icon">
             <Plus size={20} />
@@ -99,6 +94,16 @@ export function CreateSheet({ onClose }: { onClose: () => void }) {
           <span>{tr('New object type…')}</span>
         </button>
       </div>
+    </>
+  );
+}
+
+/** The "+" sheet on phones: a quick to-do box, then one tile per object type, today's daily note, routines and a new type. */
+export function CreateSheet({ onClose }: { onClose: () => void }) {
+  const tr = useT();
+  return (
+    <BottomSheet onClose={onClose} title={tr('Create')} label={tr('Create')}>
+      <CreateSheetContent />
     </BottomSheet>
   );
 }

@@ -5280,12 +5280,15 @@ img.connect-logo {
   right: 0;
   z-index: 20;
   display: grid;
-  grid-template-columns: minmax(48px, auto) minmax(0, 1fr) minmax(48px, auto);
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding: 10px 12px 14px;
   pointer-events: none;
   background: linear-gradient(var(--bg) 62%, color-mix(in srgb, var(--bg) 0%, transparent));
+}
+.m-top:has(.m-top-center:empty) {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 .m-top button,
 .m-top a,
@@ -5297,6 +5300,7 @@ img.connect-logo {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 .m-top-side.is-right {
   justify-content: flex-end;
@@ -5305,6 +5309,9 @@ img.connect-logo {
   display: flex;
   justify-content: center;
   min-width: 0;
+}
+.m-top-center:empty {
+  display: none;
 }
 .m-circle {
   display: grid;
@@ -5325,6 +5332,8 @@ img.connect-logo {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
   height: 46px;
   padding: 0 6px;
   border: 1px solid var(--line);
@@ -5337,10 +5346,13 @@ img.connect-logo {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   height: 36px;
   padding: 0 8px;
   border-radius: 999px;
   color: inherit;
+  white-space: nowrap;
 }
 .m-pill > button:active {
   background: var(--surface-2);
@@ -5351,12 +5363,17 @@ img.connect-logo {
   background: var(--line);
 }
 .m-brand {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 650;
   font-size: 16px;
   color: var(--text);
 }
 .m-brand-mark {
   display: grid;
+  flex: none;
   place-items: center;
   width: 32px;
   height: 32px;
@@ -5470,48 +5487,79 @@ img.connect-logo {
   display: flex;
   align-items: flex-end;
   background: rgba(10, 10, 10, 0.34);
-  animation: sheet-fade 0.2s ease-out;
+  opacity: 0;
+  transition: opacity 220ms var(--ease-out);
+  touch-action: none;
+  overscroll-behavior: contain;
+}
+.sheet-backdrop.is-open {
+  opacity: 1;
+}
+.sheet-backdrop.is-closing {
+  opacity: 0;
 }
 .sheet {
+  display: flex;
+  flex-direction: column;
   width: 100%;
   max-height: 88vh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 8px 14px calc(20px + env(safe-area-inset-bottom));
+  overflow: hidden;
+  padding: 0;
   border-radius: 24px 24px 0 0;
   background: var(--bg);
   box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.18);
   outline: none;
-  animation: sheet-up 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
-  transition: transform 0.2s ease;
+  transform: translateY(100%);
+  transition: transform 280ms var(--ease-out);
+  will-change: transform;
   box-sizing: border-box;
 }
-@keyframes sheet-up {
-  from { transform: translateY(100%); }
-  to { transform: none; }
+.sheet.is-open {
+  transform: translateY(0);
 }
-@keyframes sheet-fade {
-  from { opacity: 0; }
-  to { opacity: 1; }
+.sheet.is-closing {
+  transform: translateY(100%);
+  transition: transform 220ms cubic-bezier(0.4, 0, 1, 1);
 }
 @media (prefers-reduced-motion: reduce) {
   .sheet,
   .sheet-backdrop {
-    animation: none;
+    transition: none !important;
   }
+}
+.sheet-head {
+  flex: none;
+  padding: 10px 14px 8px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.sheet-head.has-title {
+  padding-bottom: 4px;
 }
 .sheet-handle {
   width: 42px;
   height: 5px;
-  margin: 4px auto 16px;
+  margin: 0 auto 12px;
   border-radius: 999px;
   background: var(--line-strong);
 }
+.sheet-head:not(.has-title) .sheet-handle {
+  margin-bottom: 4px;
+}
 .sheet-title {
-  margin: 0 0 18px;
-  font-size: 20px;
-  font-weight: 700;
+  margin: 0 0 10px;
+  font-size: 17px;
+  font-weight: 600;
   text-align: center;
+}
+.sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 14px calc(20px + env(safe-area-inset-bottom));
 }
 .sheet-group {
   margin-bottom: 12px;
