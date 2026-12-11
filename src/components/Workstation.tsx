@@ -22,7 +22,8 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import type { Obj } from '../db/schema';
+import { db, type Obj } from '../db/schema';
+import { flushDrafts } from '../db/drafts';
 import { createObject, createTask, getOrCreateDaily, saveObject } from '../db/indexers';
 import { dateLabel, fromISODate, todayDate, todayISO } from '../lib/dates';
 import { isRoutineDoneForDate, isRoutineDueOnDate, routineDateFor } from '../lib/routines';
@@ -618,14 +619,16 @@ export function WorkstationBoard({ obj }: { obj: Obj }) {
   };
 
   // Every workstation's diary shortcut opens the day's note at a collapsible [[project]] section.
-  const template = useMemo(() => diaryTemplate(obj.content) ?? [], [obj.content]);
   const openDiary = async (iso = today) => {
+    await flushDrafts(obj.id);
+    const currentObj = (await db.objects.get(obj.id)) ?? obj;
+    const currentTemplate = diaryTemplate(currentObj.content) ?? [];
     const now = new Date();
     const day = await getOrCreateDaily(iso);
     const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     let atEnd = false;
     await saveObject(day.id, (cur) => {
-      const r = writeDiarySection(cur.content, obj, template, hhmm);
+      const r = writeDiarySection(cur.content, currentObj, currentTemplate, hhmm);
       atEnd = r.atEnd;
       return r.doc === cur.content ? {} : { content: r.doc };
     });

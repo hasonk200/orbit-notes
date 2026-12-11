@@ -7,15 +7,25 @@
 interface OverlayEntry {
   id: number;
   close: () => void;
-  hasHistoryEntry: boolean;
-  pushedHref: string;
-  closedByPop: boolean;
+  useBrowserHistory: boolean;
 }
 
 const stack: OverlayEntry[] = [];
 let nextId = 1;
 let ignoringPop = 0;
 let popInstalled = false;
+let historyGuardActive = false;
+let historyGuardHref = '';
+let cleanupTimer = 0;
+
+function pushHistoryGuard() {
+  if (typeof window === 'undefined' || !window.history?.pushState) return;
+  if (historyGuardActive && window.history.state?.__orbitOverlay === true) return;
+  historyGuardHref = window.location.href;
+  const prev = window.history.state && typeof window.history.state === 'object' ? window.history.state : {};
+  window.history.pushState({ ...prev, __orbitOverlay: true }, '');
+  historyGuardActive = true;
+}
 
 function ensurePopListener() {
   if (popInstalled || typeof window === 'undefined') return;
@@ -25,28 +35,31 @@ function ensurePopListener() {
       ignoringPop--;
       return;
     }
-    const top = stack[stack.length - 1];
-    if (!top || !top.hasHistoryEntry) return;
-    top.closedByPop = true;
-    top.close();
+    historyGuardActive = false;
+    const idx = stack.map((e) => e.useBrowserHistory).lastIndexOf(true);
+    if (idx < 0) return;
+    const entry = stack[idx];
+    // If another history-backed overlay sits underneath, keep a guard for the next Back press.
+    const hasUnderneath = stack.slice(0, idx).some((e) => e.useBrowserHistory);
+    entry.close();
+    if (hasUnderneath) pushHistoryGuard();
   });
 }
 
 export function registerOverlayBack(close: () => void, opts?: { useBrowserHistory?: boolean }): () => boolean {
   const id = nextId++;
-  let hasHistoryEntry = false;
-  let pushedHref = '';
+  const useBrowserHistory = !!opts?.useBrowserHistory && typeof window !== 'undefined' && !!window.history?.pushState;
 
-  if (opts?.useBrowserHistory && typeof window !== 'undefined' && window.history?.pushState) {
+  if (useBrowserHistory) {
+    if (cleanupTimer) {
+      window.clearTimeout(cleanupTimer);
+      cleanupTimer = 0;
+    }
     ensurePopListener();
-    pushedHref = window.location.href;
-    const prev = window.history.state && typeof window.history.state === 'object' ? window.history.state : {};
-    window.history.pushState({ ...prev, __orbitOverlay: id }, '');
-    hasHistoryEntry = true;
+    pushHistoryGuard();
   }
 
-  const entry: OverlayEntry = { id, close, hasHistoryEntry, pushedHref, closedByPop: false };
-  stack.push(entry);
+  stack.push({ id, close, useBrowserHistory });
 
   let active = true;
   return () => {
@@ -55,18 +68,31 @@ export function registerOverlayBack(close: () => void, opts?: { useBrowserHistor
     const idx = stack.findIndex((item) => item.id === id);
     if (idx >= 0) stack.splice(idx, 1);
 
-    if (
-      entry.hasHistoryEntry &&
-      !entry.closedByPop &&
-      typeof window !== 'undefined' &&
-      window.location.href === entry.pushedHref &&
-      window.history.state?.__orbitOverlay === id
-    ) {
-      ignoringPop++;
-      window.history.back();
-      return true;
+    if (!useBrowserHistory || stack.some((e) => e.useBrowserHistory) || !historyGuardActive) {
+      return false;
     }
-    return false;
+
+    // Defer cleanup by 0ms so React StrictMode's synchronous unmount+remount cancels it instead of popping mid-mount.
+    let scheduled = false;
+    if (typeof window !== 'undefined') {
+      scheduled = true;
+      cleanupTimer = window.setTimeout(() => {
+        cleanupTimer = 0;
+        if (stack.some((e) => e.useBrowserHistory)) return;
+        if (
+          historyGuardActive &&
+          window.location.href === historyGuardHref &&
+          window.history.state?.__orbitOverlay === true
+        ) {
+          historyGuardActive = false;
+          ignoringPop++;
+          window.history.back();
+        } else {
+          historyGuardActive = false;
+        }
+      }, 0);
+    }
+    return scheduled;
   };
 }
 

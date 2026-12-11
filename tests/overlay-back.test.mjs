@@ -17,8 +17,8 @@ test('dismissTopOverlay closes overlays in LIFO order and returns false when emp
   assert.equal(dismissTopOverlay(), false);
 
   const closed = [];
-  let unreg1 = () => {};
-  let unreg2 = () => {};
+  let unreg1 = () => false;
+  let unreg2 = () => false;
   unreg1 = registerOverlayBack(() => {
     closed.push('first');
     unreg1();
@@ -39,19 +39,23 @@ test('dismissTopOverlay closes overlays in LIFO order and returns false when emp
   assert.equal(dismissTopOverlay(), false);
 });
 
-test('unregister is idempotent and browser history popstate closes top overlay once', () => {
+test('StrictMode remount keeps browser history guard intact and programmatic close cleans up after tick', async () => {
   const listeners = new Map();
   let state = { idx: 2 };
   let backs = 0;
+  let pushes = 0;
   const prevWindow = globalThis.window;
 
   globalThis.window = {
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
     location: { href: 'http://localhost/home' },
     history: {
       get state() {
         return state;
       },
       pushState(next) {
+        pushes++;
         state = next;
       },
       back() {
@@ -68,33 +72,36 @@ test('unregister is idempotent and browser history popstate closes top overlay o
   };
 
   try {
+    // 1. Simulated StrictMode mount -> unmount -> remount in same tick.
     let calls = 0;
-    let unreg = () => {};
-    unreg = registerOverlayBack(
+    const unregMount1 = registerOverlayBack(() => calls++, { useBrowserHistory: true });
+    unregMount1();
+    let unregMount2 = () => false;
+    unregMount2 = registerOverlayBack(
       () => {
         calls++;
-        unreg();
+        unregMount2();
       },
       { useBrowserHistory: true },
     );
-    assert.ok(state.__orbitOverlay);
+
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(backs, 0, 'StrictMode remount must not trigger history.back()');
+    assert.equal(pushes, 1, 'shared history guard pushes once');
+    assert.equal(state.__orbitOverlay, true);
     assert.equal(overlayCount(), 1);
 
-    // Simulated hardware/browser back popstate closes the overlay without calling history.back() again.
+    // 2. Hardware/browser back popstate closes the overlay without extra history.back().
     for (const fn of listeners.get('popstate') ?? []) fn();
     assert.equal(calls, 1);
     assert.equal(overlayCount(), 0);
     assert.equal(backs, 0);
-    unreg();
-    assert.equal(backs, 0);
 
-    // Programmatic close cleans up the dummy history entry without triggering another close.
+    // 3. Programmatic close schedules cleanup history.back() on next tick without re-closing.
     let calls2 = 0;
-    const unreg2 = registerOverlayBack(() => {
-      calls2++;
-    }, { useBrowserHistory: true });
-    assert.equal(overlayCount(), 1);
-    unreg2();
+    const unreg3 = registerOverlayBack(() => calls2++, { useBrowserHistory: true });
+    assert.equal(unreg3(), true);
+    await new Promise((r) => setTimeout(r, 15));
     assert.equal(backs, 1);
     assert.equal(calls2, 0);
     assert.equal(overlayCount(), 0);

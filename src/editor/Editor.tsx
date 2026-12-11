@@ -656,6 +656,8 @@ export function ObjectEditor({ obj, autofocus, placeholder }: { obj: Obj; autofo
     [obj.id],
   );
   const lastSaved = useRef(JSON.stringify(obj.content));
+  const latestContent = useRef(obj.content);
+  latestContent.current = obj.content;
   const pending = useRef<JSONContent | null>(null);
   const timer = useRef<number>(0);
   const write = useRef(Promise.resolve());
@@ -748,6 +750,11 @@ export function ObjectEditor({ obj, autofocus, placeholder }: { obj: Obj; autofo
       editorRef.current = e;
       unregisterEditor.current?.();
       unregisterEditor.current = registerNoteEditor(id, e, pane);
+      const latest = JSON.stringify(latestContent.current);
+      if (latest !== lastSaved.current && !pending.current) {
+        lastSaved.current = latest;
+        e.commands.setContent(latestContent.current, { emitUpdate: false });
+      }
       focusEndIfAsked(id, e);
     },
     [id, pane],

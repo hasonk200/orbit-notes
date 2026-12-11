@@ -4282,8 +4282,17 @@ span.olink-card {
   }
   .todos-page .tasks-tab {
     flex: none;
-    gap: 4px;
-    padding: 5px 7px;
+    gap: 3px;
+    padding: 5px 6px;
+    font-size: 12px;
+  }
+  .todos-page .tasks-tab svg {
+    width: 13px;
+    height: 13px;
+  }
+  .todos-page .tasks-tab-badge {
+    min-width: 16px;
+    padding: 0 4px;
   }
 }
 
