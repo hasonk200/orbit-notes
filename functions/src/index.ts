@@ -16,7 +16,10 @@ const callbacks = defineString('ORBIT_AI_REDIRECT_URIS', {
 });
 
 let app: ReturnType<typeof createApp> | undefined;
-export const orbitApi = onRequest({ region: 'northamerica-northeast2', invoker: 'public', timeoutSeconds: 60 }, (req, res) => {
+// Every Orbit request finishes in about a second, so a request still open after 30 seconds
+// is a stuck or idle connection: Cloud Run ends it. maxInstances caps the bill if a client
+// ever floods the API.
+export const orbitApi = onRequest({ region: 'northamerica-northeast2', invoker: 'public', timeoutSeconds: 30, maxInstances: 2 }, (req, res) => {
   app ??= createApp({
     db: getFirestore(),
     auth: getAuth(),

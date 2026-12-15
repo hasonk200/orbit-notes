@@ -685,3 +685,26 @@ test('Private notes and routines never reach AI apps, through any tool', { skip:
   assert.ok(!everything.includes(SECRET), 'private text reached an AI app');
   assert.ok(!everything.includes('secret-task'));
 });
+
+test('MCP refuses the idle SSE stream so a connected AI app cannot keep the server billed', { skip: !emulators }, async () => {
+  const alice = await account();
+  const token = (await manage(alice.idToken, '/connections', { name: 'Idle client', scope: 'read' }, 201)).token;
+  // Unauthenticated clients still get the OAuth challenge first.
+  await request('GET', '/mcp', undefined, undefined, 401);
+  const started = Date.now();
+  const response = await fetch(base + '/mcp', {
+    headers: { Authorization: 'Bearer ' + token, Accept: 'text/event-stream', 'MCP-Protocol-Version': '2025-06-18' },
+    signal: AbortSignal.timeout(5000),
+  });
+  assert.equal(response.status, 405);
+  assert.equal(response.headers.get('allow'), 'POST, DELETE');
+  assert.notEqual(response.headers.get('content-type'), 'text/event-stream');
+  await response.text();
+  assert.ok(Date.now() - started < 2000, 'GET /mcp must answer at once, not hold the connection open');
+
+  // A real MCP client still connects and calls tools over POST.
+  const client = await connectMcp(token);
+  const tools = await client.listTools();
+  assert.ok(tools.tools.some((tool) => tool.name === 'search_notes'));
+  await client.close();
+});
