@@ -174,7 +174,7 @@ export function LocalFileView({ path }: { path: string | null }) {
   }
 
   return (
-    <div className="obj-page">
+    <div className="obj-page" data-unsaved-local-file={dirty ? true : undefined}>
       <div className="obj-inner">
         <div className="obj-toolbar local-file-toolbar">
           <span className="space-chip" title={activePath}>

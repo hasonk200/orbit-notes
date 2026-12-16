@@ -6700,17 +6700,54 @@ img.connect-logo {
 
 /* ---------- spaces: the switcher, space chips and the search scope ---------- */
 .space-brand {
+  display: flex;
+  align-items: center;
+  gap: 2px;
   flex: 1;
   min-width: 0;
-  height: 32px;
-  padding: 0 10px;
+  margin-left: -4px;
   margin-right: 4px;
-  border: 0;
-  border-radius: 8px;
 }
-.space-brand:hover,
-.space-brand[aria-expanded='true'] {
-  background: var(--surface-3);
+.space-home-button,
+.space-picker-button {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--text);
+  -webkit-tap-highlight-color: transparent;
+}
+.space-home-button {
+  flex: none;
+  justify-content: center;
+  width: 32px;
+}
+.space-home-mark {
+  display: grid;
+  place-items: center;
+}
+.space-picker-button {
+  min-width: 0;
+  gap: 6px;
+  padding: 0 6px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.space-home-button:hover,
+.space-picker-button:hover,
+.space-picker-button[aria-expanded='true'] {
+  background: var(--surface-2);
+}
+.space-home-button:focus-visible,
+.space-picker-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.space-home-spinner {
+  animation: m-spin 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .space-home-spinner { animation: none; }
 }
 .space-brand-name {
   overflow: hidden;
@@ -6728,7 +6765,15 @@ img.connect-logo {
   line-height: 1;
 }
 .space-dot {
+  display: grid;
   flex: none;
+  place-items: center;
+  width: 18px;
+  height: 32px;
+  -webkit-tap-highlight-color: transparent;
+}
+.space-dot::after {
+  content: '';
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -6747,6 +6792,10 @@ img.connect-logo {
 }
 .space-choice.is-current {
   background: var(--accent-soft);
+}
+.space-menu .space-choice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 .space-choice-icon {
   display: grid;
@@ -6797,11 +6846,22 @@ img.connect-logo {
   font-size: 11.5px;
   font-weight: 650;
 }
-.space-pill > button {
-  gap: 6px;
+.space-pill {
+  gap: 2px;
+  padding: 0 4px;
 }
-.space-pill .space-chevron {
-  margin-right: 2px;
+.space-pill > .space-home-button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.space-pill > .space-picker-button {
+  gap: 6px;
+  height: 44px;
+  padding: 0 8px 0 2px;
+}
+.space-pill .space-dot {
+  height: 44px;
 }
 .space-chip {
   display: inline-flex;
