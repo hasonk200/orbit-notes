@@ -1,6 +1,11 @@
 type Flush = () => Promise<void>;
 const drafts = new Map<string, Set<Flush>>();
 
+/** Leaving an editor must stop if writing any of its open drafts failed. */
+export async function saveDraftsBeforeNavigation() {
+  await Promise.all([...drafts.keys()].map(flushDrafts));
+}
+
 export function registerDraft(id: string, flush: Flush) {
   const callbacks = drafts.get(id) ?? new Set<Flush>();
   callbacks.add(flush);

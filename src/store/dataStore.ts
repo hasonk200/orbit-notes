@@ -33,12 +33,13 @@ export const useData = create<DataState>(() => ({
   lastBackupAt: null,
 }));
 
-let started = false;
-export function startDataSync() {
-  if (started) return;
-  started = true;
-  liveQuery(async () => {
-    const [objects, types, collections, tasks, links, routineRows, pinned, lastBackupAt] = await Promise.all([
+let readSequence = 0;
+let publishedSequence = 0;
+
+async function readDataSnapshot() {
+  const sequence = ++readSequence;
+  const [objects, types, collections, tasks, links, routineRows, pinned, lastBackupAt] = await db.transaction(
+    'r', [db.objects, db.types, db.collections, db.tasks, db.links, db.meta], () => Promise.all([
       db.objects.toArray(),
       db.types.orderBy('order').toArray(),
       db.collections.orderBy('order').toArray(),
@@ -47,24 +48,43 @@ export function startDataSync() {
       db.meta.where('key').startsWith(ROUTINE_KEY_PREFIX).toArray(),
       db.meta.get('pinned'),
       db.meta.get('lastBackupAt'),
-    ]);
-    const routines = sortRoutines(
+    ]),
+  );
+  return {
+    sequence,
+    objects,
+    types,
+    collections: collections.filter((c) => !c.deletedAt),
+    tasks,
+    links,
+    routines: sortRoutines(
       routineRows
         .map((r) => r.value as RoutineRec | undefined)
         .filter((r): r is RoutineRec => Boolean(r && r.id && r.title)),
-    );
-    return {
-      objects,
-      types,
-      collections: collections.filter((c) => !c.deletedAt),
-      tasks,
-      links,
-      routines,
-      pinned: (pinned?.value as string[]) ?? [],
-      lastBackupAt: (lastBackupAt?.value as number) ?? null,
-    };
-  }).subscribe({
-    next: (v) => useData.setState({ ...v, ready: true }),
+    ),
+    pinned: (pinned?.value as string[]) ?? [],
+    lastBackupAt: (lastBackupAt?.value as number) ?? null,
+  };
+}
+
+function publishDataSnapshot({ sequence, ...data }: Awaited<ReturnType<typeof readDataSnapshot>>) {
+  // A manual Home refresh and the live query may finish out of order.
+  if (sequence < publishedSequence) return;
+  publishedSequence = sequence;
+  useData.setState({ ...data, ready: true });
+}
+
+/** Refresh Home from IndexedDB without reloading the page or disturbing open panes. */
+export async function refreshLocalData() {
+  publishDataSnapshot(await readDataSnapshot());
+}
+
+let started = false;
+export function startDataSync() {
+  if (started) return;
+  started = true;
+  liveQuery(readDataSnapshot).subscribe({
+    next: publishDataSnapshot,
     error: (e) => console.error('Orbit live query failed', e),
   });
 }
