@@ -36,9 +36,9 @@ export function askConfirm(options: ConfirmOptions): Promise<boolean> {
 export function ConfirmHost() {
   const tr = useT();
   const current = useConfirm((s) => s.queue[0]);
-  const okRef = useRef<HTMLButtonElement>(null);
+  const initialFocus = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (current) okRef.current?.focus();
+    if (current) initialFocus.current?.focus();
   }, [current]);
   if (!current) return null;
   const answer = (ok: boolean) => {
@@ -71,10 +71,10 @@ export function ConfirmHost() {
         </div>
       )}
       <div className="confirm-foot">
-        <button type="button" className="btn" onClick={() => answer(false)}>
+        <button ref={current.danger ? initialFocus : undefined} type="button" className="btn" onClick={() => answer(false)}>
           {tr('Cancel')}
         </button>
-        <button ref={okRef} type="button" className={`btn ${current.danger ? 'danger-solid' : 'primary'}`} onClick={() => answer(true)}>
+        <button ref={current.danger ? undefined : initialFocus} type="button" className={`btn ${current.danger ? 'danger-solid' : 'primary'}`} onClick={() => answer(true)}>
           {current.confirmLabel}
         </button>
       </div>

@@ -1,5 +1,7 @@
 import { db, getMeta, setMeta, uid, type CollectionRec, type JSONContent, type LinkRec, type Obj, type ObjType, type TaskKind, type TaskPriority, type TaskRec, type TaskStatus } from './schema';
 import { assignTaskIds, emptyDoc, extractBlobIds, extractLinkIds, extractTags, extractTasks, patchTaskInDoc, patchTasksInDoc, removeTaskFromDoc, renameTagInDoc, restoreTaskInDoc, ungroupBlockInDoc, type TaskPatch } from '../lib/content';
+import { flushAllDrafts, flushDrafts } from './drafts';
+import { appendTask } from '../lib/taskInput';
 import { normalizeTagName } from '../lib/supertags';
 import { dailyTitle, toISODate, todayISO } from '../lib/dates';
 import { classifyTaskKind } from '../lib/tasks';
@@ -162,9 +164,11 @@ export async function getOrCreateDaily(date: string | Date): Promise<Obj> {
   }
   try {
     return await createObject('daily', { id, dailyDate: iso, title: dailyTitle(iso), space: 'me' });
-  } catch {
-    // Created concurrently (e.g. React strict mode double effect)
-    return (await db.objects.get(id))!;
+  } catch (error) {
+    // A concurrent tab may have created it. Don't swallow actual storage errors.
+    const concurrent = await db.objects.get(id);
+    if (!concurrent) throw error;
+    return concurrent;
   }
 }
 
@@ -183,8 +187,10 @@ export async function getOrCreateAiLog(date: string | Date): Promise<Obj> {
   }
   try {
     return await createObject(AI_LOG_TYPE, { id, dailyDate: iso, title: aiLogTitle(iso), space: 'ai' });
-  } catch {
-    return (await db.objects.get(id))!;
+  } catch (error) {
+    const concurrent = await db.objects.get(id);
+    if (!concurrent) throw error;
+    return concurrent;
   }
 }
 
@@ -205,26 +211,29 @@ export async function restoreObject(id: string) {
   await saveObject(id, { deletedAt: null });
 }
 
-export async function deletePermanently(id: string) {
-  await db.transaction('rw', db.objects, db.links, db.tasks, async () => {
-    await db.objects.delete(id);
-    await db.links.where('fromId').equals(id).delete();
-    await db.tasks.where('objectId').equals(id).delete();
-  });
-  await pruneOrphans();
+type TrashItem = Pick<Obj, 'id' | 'deletedAt'>;
+
+export function deletePermanently(id: string, deletedAt: number) {
+  return emptyTrash([{ id, deletedAt }]);
 }
 
-export async function emptyTrash() {
-  const trashed = (await db.objects.toArray()).filter((o) => o.deletedAt);
-  await db.transaction('rw', db.objects, db.links, db.tasks, async () => {
-    for (const o of trashed) {
-      await db.objects.delete(o.id);
-      await db.links.where('fromId').equals(o.id).delete();
-      await db.tasks.where('objectId').equals(o.id).delete();
+/** A confirmation applies only to the entries shown, not a fresh scan after the dialog closes. */
+export async function emptyTrash(confirmed: TrashItem[]) {
+  // The orphan sweep must see images that are still in the other pane’s draft.
+  await flushAllDrafts();
+  const removed = await db.transaction('rw', db.objects, db.links, db.tasks, async () => {
+    let count = 0;
+    for (const { id, deletedAt } of confirmed) {
+      if (!deletedAt || (await db.objects.get(id))?.deletedAt !== deletedAt) continue;
+      await db.objects.delete(id);
+      await db.links.where('fromId').equals(id).delete();
+      await db.tasks.where('objectId').equals(id).delete();
+      count++;
     }
+    return count;
   });
-  await pruneOrphans();
-  return trashed.length;
+  if (removed) await pruneOrphans();
+  return removed;
 }
 
 /** Remove links/tasks whose source object is gone, and blobs nothing references. */
@@ -305,8 +314,10 @@ export async function resolveObjectConflict(copyId: string, useCopy: boolean) {
       const original = await db.objects.get(id);
       const restored: Obj = {
         ...version,
+        // Choosing the text of an older copy must never silently unlock the note.
+        ...(original?.private ? { private: true } : {}),
         id,
-        dailyDate: original?.dailyDate ?? (id.startsWith('daily-') ? id.slice(6) : null),
+        dailyDate: original?.dailyDate ?? (/^(?:daily|ai-log)-\d{4}-\d{2}-\d{2}$/.test(id) ? id.slice(-10) : null),
         deletedAt: syncConflictDeleted ? Date.now() : null,
         updatedAt: Date.now(),
       };
@@ -371,11 +382,18 @@ export async function renameTag(oldName: string, newNameRaw: string): Promise<Re
   });
 }
 
+// Task actions may run alongside a debounced editor in the other pane. Flush it first,
+// then transform the latest content inside saveObject's read/write transaction.
+async function editTaskSource(id: string, change: (cur: Obj) => Partial<Obj>) {
+  await flushDrafts(id);
+  await saveObject(id, change);
+}
+
 /** Write a task change back into the exact node of its source object. */
 export async function updateTask(taskId: string, patch: TaskPatch) {
   const task = await db.tasks.get(taskId);
   if (!task) return;
-  await saveObject(task.objectId, (cur) => {
+  await editTaskSource(task.objectId, (cur) => {
     const content = patchTaskInDoc(cur.content, taskId, patch);
     return content ? { content } : {};
   });
@@ -392,7 +410,7 @@ export async function rescheduleTasks(taskIds: string[], due: string | null) {
     byObject.set(row.objectId, map);
   }
   for (const [objectId, patches] of byObject.entries()) {
-    await saveObject(objectId, (cur) => {
+    await editTaskSource(objectId, (cur) => {
       const content = patchTasksInDoc(cur.content, patches);
       return content ? { content } : {};
     });
@@ -410,7 +428,7 @@ export async function updateTasksStatus(taskIds: string[], status: TaskStatus) {
     byObject.set(row.objectId, map);
   }
   for (const [objectId, patches] of byObject.entries()) {
-    await saveObject(objectId, (cur) => {
+    await editTaskSource(objectId, (cur) => {
       const content = patchTasksInDoc(cur.content, patches);
       return content ? { content } : {};
     });
@@ -419,7 +437,7 @@ export async function updateTasksStatus(taskIds: string[], status: TaskStatus) {
 
 /** Unwrap a blockGroup in its source note so its tasks return to individual items. */
 export async function ungroupBlockGroup(objectId: string, groupId: string) {
-  await saveObject(objectId, (cur) => {
+  await editTaskSource(objectId, (cur) => {
     const content = ungroupBlockInDoc(cur.content, groupId);
     return content ? { content } : {};
   });
@@ -438,7 +456,7 @@ export async function deleteTask(taskId: string): Promise<DeletedTask | null> {
   const task = await db.tasks.get(taskId);
   if (!task) return null;
   let deleted: DeletedTask | null = null;
-  await saveObject(task.objectId, (cur) => {
+  await editTaskSource(task.objectId, (cur) => {
     const next = removeTaskFromDoc(cur.content, taskId);
     if (!next) return {};
     deleted = { objectId: cur.id, taskId, before: cur.content, after: next };
@@ -450,7 +468,7 @@ export async function deleteTask(taskId: string): Promise<DeletedTask | null> {
 /** Put a deleted task back (see restoreTaskInDoc). Returns false if it could not be put back. */
 export async function undoDeleteTask(deleted: DeletedTask): Promise<boolean> {
   let restored = false;
-  await saveObject(deleted.objectId, (cur) => {
+  await editTaskSource(deleted.objectId, (cur) => {
     const content = restoreTaskInDoc(cur.content, deleted.before, deleted.after, deleted.taskId);
     if (!content) return {};
     restored = true;
@@ -475,36 +493,20 @@ export async function createTask(opts: {
   // Without a target, the task goes to today's note of the space you are in.
   const note = targetId ? await db.objects.get(targetId) : await getOrCreateDayNote(todayISO());
   if (!note) return null;
-  const fresh = await db.objects.get(note.id);
-  if (!fresh) return null;
-
-  const status: TaskStatus = opts.status ?? 'open';
-  const checked = status === 'done';
   const taskId = uid();
-  const content = JSON.parse(JSON.stringify(fresh.content ?? emptyDoc()));
-  content.content = content.content ?? [];
-  const item = {
-    type: 'taskItem',
-    attrs: {
-      checked,
-      taskId,
-      status,
-      ...(opts.kind ? { kind: opts.kind } : {}),
-      due: opts.due ?? null,
-      priority: opts.priority ?? null,
-      contextId: opts.contextId && opts.contextId !== note.id ? opts.contextId : null,
-      completedAt: checked ? Date.now() : null,
-    },
-    content: [{ type: 'paragraph', content: [{ type: 'text', text: cleanText }] }],
-  };
-  const last = content.content[content.content.length - 1];
-  if (last?.type === 'taskList') last.content.push(item);
-  else {
-    if (last?.type === 'paragraph' && !last.content?.length) content.content.pop();
-    content.content.push({ type: 'taskList', content: [item] });
-  }
-  await saveObject(note.id, { content });
-  return taskId;
+  let added = false;
+  await editTaskSource(note.id, (cur) => {
+    if (cur.deletedAt || cur.syncConflictOf) return {};
+    added = true;
+    return {
+      content: appendTask(cur.content, taskId, cleanText, opts.due ?? null, opts.priority ?? null, {
+        kind: opts.kind,
+        status: opts.status,
+        contextId: opts.contextId === cur.id ? null : opts.contextId,
+      }),
+    };
+  });
+  return added ? taskId : null;
 }
 
 /** Rebuild links/tasks for these objects without touching updatedAt (used when sync applies remote changes). */
@@ -531,18 +533,18 @@ const TASK_INDEX_VERSION = 2; // bump when derived task fields change (1: task k
  */
 export async function upgradeTaskIndex() {
   if (((await getMeta<number>('taskIndexVersion')) ?? 0) >= TASK_INDEX_VERSION) return;
-  const objs = await db.objects.toArray();
-  const types = new Map((await db.types.toArray()).map((t) => [t.id, t]));
   await db.transaction('rw', db.objects, db.links, db.tasks, db.types, async () => {
+    const objs = await db.objects.toArray();
+    const types = new Map((await db.types.toArray()).map((t) => [t.id, t]));
     for (const o of objs) await reindex(o, types.get(o.typeId));
   });
   await setMeta('taskIndexVersion', TASK_INDEX_VERSION);
 }
 
 export async function reindexAll() {
-  const objs = await db.objects.toArray();
-  const types = new Map((await db.types.toArray()).map((t) => [t.id, t]));
   await db.transaction('rw', db.objects, db.links, db.tasks, db.types, async () => {
+    const objs = await db.objects.toArray();
+    const types = new Map((await db.types.toArray()).map((t) => [t.id, t]));
     for (const o of objs) {
       const content = assignTaskIds(o.content);
       const next = { ...o, content, tags: extractTags(content) };

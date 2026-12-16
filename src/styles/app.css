@@ -2302,6 +2302,37 @@ span.olink-card {
 .trash-row .obj-row {
   flex: 1;
 }
+/* Keep a readable title above the destructive actions, even in a narrow split pane. */
+.trash-list {
+  container-type: inline-size;
+}
+@container (max-width: 540px) {
+  .trash-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .trash-row .obj-row {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr);
+    row-gap: 3px;
+  }
+  .trash-row .obj-row-icon {
+    grid-row: span 2;
+  }
+  .trash-row .obj-row-type {
+    white-space: normal;
+  }
+  .trash-row .btn.small {
+    min-height: 40px;
+    padding-inline: 14px;
+  }
+  .trash-row .btn:not(.danger) {
+    grid-column: 2;
+  }
+}
 .table-wrap {
   overflow-x: auto;
   border: 1px solid var(--line);

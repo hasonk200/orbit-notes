@@ -13,7 +13,7 @@ import { SpaceSwitcher } from '../components/SpaceSwitcher';
 import { SyncIndicator } from '../components/CloudSync';
 import { ensureHandbook } from '../components/aiHandbook';
 import { MobileHeader } from '../mobile/MobileHeader';
-import { Row, Section } from '../mobile/MobileHome';
+import { RefreshStatus, Row, Section } from '../mobile/MobileHome';
 import { useIsMobile } from '../mobile/useIsMobile';
 
 type Click = (e?: React.MouseEvent) => void;
@@ -167,6 +167,7 @@ export function AiHome() {
               </div>
             }
           />
+          <RefreshStatus />
           <button type="button" className="mh-today" onClick={() => openToday()}>
             <span className="mh-today-icon aiw-today-icon">
               <span className="mh-today-month">{dateLabel(todayDate(), tr, 'MMM', 'M月')}</span>

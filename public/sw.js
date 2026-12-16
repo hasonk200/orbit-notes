@@ -14,32 +14,42 @@ const ASSETS = `orbit-assets-${VERSION}`;
 const MAX_ASSETS = 150;
 const scope = new URL(self.registration.scope);
 const shell = new URL('./', scope).href;
+const files = /* build assets */ [];
+const required = new Set(files.map((path) => new URL(path, scope).href));
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(PAGES).then((c) => c.add(shell)).catch(() => undefined).then(() => self.skipWaiting()));
+  event.waitUntil((async () => {
+    // Install all hashed assets before replacing the last working shell. On a partial download
+    // the existing worker remains active and the browser can retry on its next update check.
+    const assets = await caches.open(ASSETS);
+    const existing = new Set((await assets.keys()).map((request) => request.url));
+    await assets.addAll([...required].filter((url) => !existing.has(url)));
+    const page = await fetch(shell, { cache: 'reload' });
+    if (!page.ok) throw new Error('Orbit: offline page unavailable');
+    const html = await page.clone().text();
+    const entry = html.match(/<script\b[^>]*\btype="module"[^>]*\bsrc="([^"]+)"/)?.[1];
+    if (!entry || !required.has(new URL(entry, scope).href)) throw new Error('Orbit: page and offline build differ');
+    await (await caches.open(PAGES)).put(shell, page);
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keep = new Set([PAGES, ASSETS]);
-    let replacedStalePages = false;
     for (const key of await caches.keys()) {
-      if (key.startsWith('orbit-') && !keep.has(key)) {
-        if (key.startsWith('orbit-pages-')) replacedStalePages = true;
-        await caches.delete(key);
-      }
+      if (/^orbit-(pages|assets)-v\d+$/.test(key) && !keep.has(key)) await caches.delete(key);
     }
+    // Never navigate an open editor: the update notice lets the user save and reload.
     await self.clients.claim();
-    // Pages the old worker served may be the stale, empty kind: load them once more from the network.
-    if (replacedStalePages) {
-      for (const client of await self.clients.matchAll({ type: 'window' })) client.navigate(client.url).catch(() => undefined);
-    }
   })());
 });
 
 async function trim(cache) {
   const keys = await cache.keys();
-  for (let i = 0; i < keys.length - MAX_ASSETS; i++) await cache.delete(keys[i]);
+  const stale = keys.filter((request) => !required.has(request.url));
+  const count = Math.max(0, keys.length - MAX_ASSETS);
+  for (const request of stale.slice(0, count)) await cache.delete(request);
 }
 
 const PAGE_TIMEOUT = 3000;
@@ -51,17 +61,9 @@ const isAppPage = (response) =>
 
 async function networkFirstPage(event) {
   const cache = await caches.open(PAGES);
-  const fromNetwork = fetch(event.request).then(async (response) => {
-    // Every route serves the same app shell, so keep one copy of it (saved as a plain 200 page).
-    if (response.ok) await cache.put(shell, response.clone());
-    else if (isAppPage(response)) {
-      const body = await response.clone().blob();
-      await cache.put(shell, new Response(body, { status: 200, headers: { 'content-type': response.headers.get('content-type') || 'text/html' } }));
-    }
-    return response;
-  });
-  // Keep updating the saved copy in the background even if the saved one is shown first.
-  event.waitUntil(fromNetwork.catch(() => undefined));
+  // The install step owns the offline shell. A newer online page may reference files
+  // the next worker has not finished fetching yet; never evict the known-good copy here.
+  const fromNetwork = fetch(event.request);
   const cached = await cache.match(shell);
   if (!cached) return fromNetwork.catch(() => Response.error());
   const slow = new Promise((resolve) => setTimeout(() => resolve(null), PAGE_TIMEOUT));
@@ -76,8 +78,8 @@ async function cacheFirst(request) {
   if (hit) return hit;
   const response = await fetch(request);
   if (response.ok || response.type === 'opaque') {
-    await cache.put(request, response.clone());
-    void trim(cache);
+    // A full cache should not make an otherwise successful request fail.
+    await cache.put(request, response.clone()).then(() => trim(cache)).catch(() => undefined);
   }
   return response;
 }

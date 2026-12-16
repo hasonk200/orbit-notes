@@ -48,6 +48,30 @@ export function Row({ icon, label, onClick, right, color, chevron, indent }: { i
   );
 }
 
+const refreshMessages = {
+  updating: 'Loading the new version…',
+  synced: 'Synced',
+  syncing: 'Syncing…',
+  latest: 'You have the latest version',
+  offline: 'Offline · changes saved locally',
+  error: 'Sync error',
+  unknown: 'Couldn’t check for updates.',
+  unsaved: 'Couldn’t save all edits. Check your device storage and try again.',
+};
+
+export function RefreshStatus() {
+  const tr = useT();
+  const { note } = useRefresh();
+  if (!note) return null;
+  const success = note === 'synced' || note === 'latest';
+  return (
+    <p className={success ? 'mh-refresh' : 'mh-refresh is-updating'} role="status">
+      {success && <Check size={15} />}
+      {tr(refreshMessages[note])}
+    </p>
+  );
+}
+
 /** The phone home screen of my space: today, pinned notes, shortcuts, object types and recent edits. */
 export function MobileHome() {
   const tr = useT();
@@ -62,8 +86,8 @@ export function MobileHome() {
   const objMap = useObjMap();
   const { theme, setTheme, setTypeEditor, setPalette } = useUI();
   useUI((s) => s.dayStartHour);
+  const today = todayISO();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const { note } = useRefresh();
 
   const counts = useMemo(() => {
     const byType = new Map<string, number>();
@@ -80,7 +104,6 @@ export function MobileHome() {
   }, [objects]);
 
   const dueToday = useMemo(() => {
-    const today = todayISO();
     let todos = 0;
     let projectTasks = 0;
     for (const t of tasks) {
@@ -94,7 +117,7 @@ export function MobileHome() {
     }
     const dueRoutines = routines.filter((r) => isRoutineDueOnDate(r, today, today) && !isRoutineDoneForDate(r, routineDateFor(r, today))).length;
     return { todos, projectTasks, dueRoutines };
-  }, [tasks, objMap, routines]);
+  }, [tasks, objMap, routines, today]);
 
   const pinnedObjects = pinned.map((id) => objMap.get(id)).filter((o) => o && !o.deletedAt && spaceOf(o) === 'me');
   const recent = useMemo(() => [...spaceObjects].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8), [spaceObjects]);
@@ -125,12 +148,7 @@ export function MobileHome() {
         }
       />
 
-      {note && (
-        <p className={`mh-refresh${note === 'updating' ? ' is-updating' : ''}`} role="status">
-          {note !== 'updating' && <Check size={15} />}
-          {tr(note === 'updating' ? 'Loading the new version…' : note === 'synced' ? 'Synced · you have the latest version' : 'You have the latest version')}
-        </p>
-      )}
+      <RefreshStatus />
       <button type="button" className="mh-today" onClick={() => void openToday()}>
         <span className="mh-today-icon">
           <span className="mh-today-month">{dateLabel(now, tr, 'MMM', 'M月')}</span>

@@ -45,7 +45,7 @@ export function renderPath(path: string, tr: Translate) {
     case 'daily':
       return <CalendarView mode="day" date={b ?? todayISO()} />;
     case 'o':
-      if (b?.startsWith('daily-')) return <CalendarView mode="day" date={b.slice(6)} />;
+      if (b?.startsWith('daily-') && q.get('preview') !== 'trash') return <CalendarView mode="day" date={b.slice(6)} />;
       return <ObjectPage id={b} isNew={q.get('new') === '1'} />;
     case 'type':
       return <TypeView typeId={b} collectionId={q.get('collection')} />;

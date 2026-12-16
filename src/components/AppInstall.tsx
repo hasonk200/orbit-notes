@@ -1,4 +1,6 @@
 import { Download, RefreshCw, Share, Smartphone, SquarePlus } from 'lucide-react';
+import { localizeError } from '../lib/i18n';
+import { showToast } from './Toast';
 import { SettingsSection } from './SettingsSection';
 import { useT } from '../store/uiStore';
 import { isIos, promptInstall, reloadForUpdate, usePwa } from '../lib/pwa';
@@ -45,7 +47,7 @@ export function UpdateNotice() {
   return (
     <div className="update-notice" role="status">
       <span>{tr('A new version of Orbit is ready.')}</span>
-      <button type="button" className="btn small primary" onClick={reloadForUpdate}>
+      <button type="button" className="btn small primary" onClick={() => void reloadForUpdate().catch((error) => showToast({ message: localizeError(error, tr) }))}>
         <RefreshCw size={14} /> {tr('Reload')}
       </button>
       <button type="button" className="btn-ghost small" onClick={() => usePwa.setState({ updateReady: false })}>

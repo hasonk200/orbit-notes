@@ -37,6 +37,7 @@ export function Sidebar() {
   const space = useUI((s) => s.space);
   // Re-draw today's date and counts when the "Day starts at" setting changes.
   useUI((s) => s.dayStartHour);
+  const today = todayISO();
   const objMap = useObjMap();
   const { toggleSidebar, setPalette, theme, setTheme, setTypeEditor, newMenuOpen, setNewMenu } = useUI();
   const open = useOpen();
@@ -57,7 +58,6 @@ export function Sidebar() {
   }, [objects, space]);
 
   const { openTodos, openTasks, openRoutines } = useMemo(() => {
-    const today = todayISO();
     let todosC = 0;
     let tasksC = 0;
     for (const t of tasks) {
@@ -80,7 +80,7 @@ export function Sidebar() {
     }
     const routinesC = routines.filter((r) => isRoutineDueOnDate(r, today, today) && !isRoutineDoneForDate(r, routineDateFor(r, today))).length;
     return { openTodos: todosC, openTasks: tasksC, openRoutines: routinesC };
-  }, [tasks, objMap, routines]);
+  }, [tasks, objMap, routines, today]);
 
   const parsedUrl = new URL(path, 'http://orbit.local');
   const p = parsedUrl.pathname;

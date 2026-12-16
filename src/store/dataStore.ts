@@ -127,10 +127,13 @@ export function displayTitle(o: Obj | null | undefined, t = translators.en) {
 }
 
 export async function togglePinned(id: string) {
-  const cur: string[] = ((await db.meta.get('pinned'))?.value as string[]) ?? [];
-  const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
-  await db.meta.bulkPut([
-    { key: 'pinned', value: next },
-    { key: 'pinnedUpdatedAt', value: Date.now() },
-  ]);
+  await db.transaction('rw', db.meta, async () => {
+    const [pinned, timestamp] = await db.meta.bulkGet(['pinned', 'pinnedUpdatedAt']);
+    const cur: string[] = pinned?.value ?? [];
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    await db.meta.bulkPut([
+      { key: 'pinned', value: next },
+      { key: 'pinnedUpdatedAt', value: Math.max(Date.now(), (timestamp?.value ?? 0) + 1) },
+    ]);
+  });
 }

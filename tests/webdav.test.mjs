@@ -51,3 +51,19 @@ test('data file, names and credentials', () => {
   assert.deepEqual(splitKey('meta/routine-a/b'), ['meta', 'routine-a/b']);
   assert.equal(basicAuth('me@例子.com', 'pässword'), `Basic ${Buffer.from('me@例子.com:pässword').toString('base64')}`);
 });
+
+test('reset WebDAV storage is not a remote delete; real tombstones still work', () => {
+  const base = { local: 'saved', cloud: 'saved' };
+  assert.equal(planNote('saved', undefined, base), 'upload');
+  assert.equal(planNote('newer', undefined, base), 'upload');
+  assert.equal(planNote(null, undefined, base), 'same');
+  assert.equal(planNote('saved', { ts: 2, deleted: true }, base), 'download');
+});
+
+test('unreadable, incomplete or newer sync files never stand in for empty storage', () => {
+  for (const bad of ['', '{', ...[{ version: 2 }, { records: [] }, { records: { 'objects/a': { ts: 1, deleted: 'no' } } }]
+    .map((patch) => JSON.stringify({ ...emptyRemote(), ...patch }))]) {
+    assert.throws(() => parseRemote(bad), /isn’t Orbit sync data/);
+  }
+  assert.throws(() => planNote('saved', { ts: 3, hash: 'other' }, { local: 'saved', cloud: 'saved' }));
+});

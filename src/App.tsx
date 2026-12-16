@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { PaneContext, type PaneCtx } from './store/pane';
 import { useT, useUI } from './store/uiStore';
@@ -44,6 +44,22 @@ export default function App() {
   const ready = useData((s) => s.ready);
   const mobile = useIsMobile();
   const mainPath = location.pathname + location.search;
+
+  // Refresh day-dependent views after a night shift or a sleeping phone wakes.
+  // React skips the render when the logical day (including the custom start hour) hasn't changed.
+  const [, setDay] = useState(todayISO);
+  useEffect(() => {
+    const check = () => setDay(todayISO());
+    check();
+    const timer = window.setInterval(check, 60_000);
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('pageshow', check);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('pageshow', check);
+    };
+  }, []);
 
   // react-router keeps the history index in history.state.idx
   const idx = (window.history.state?.idx as number | undefined) ?? 0;

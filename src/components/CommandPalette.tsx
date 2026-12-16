@@ -6,7 +6,7 @@ import { aiLogTitle, creatableTypes, spaceOf, typesForSpace } from '../lib/space
 import { objPath, useOpen } from '../store/pane';
 import { useT, useUI } from '../store/uiStore';
 import { docText } from '../lib/content';
-import { buildNoteSearch, includesText, normalizeText } from '../lib/search';
+import { buildNoteSearch, includesText, normalizeText, scopedResults } from '../lib/search';
 import { isComposing } from '../lib/keyboard';
 import { propertyLabel, typeLabel } from '../lib/typeLabels';
 import { dailyTitle, parseQuickDate, todayISO } from '../lib/dates';
@@ -83,16 +83,11 @@ export function CommandPalette() {
       open(path, { altKey: alt });
     };
     if (query) {
-      const res = search(query);
-      let elsewhere = 0;
-      for (const r of res) {
+      const { visible, elsewhere } = scopedResults(search(query, Infinity), objectMap, scope === 'space' ? space : 'all');
+      for (const r of visible) {
         const o = objectMap.get(r.id);
         if (!o) continue;
         const otherSpace = spaceOf(o) !== space;
-        if (otherSpace && scope === 'space') {
-          elsewhere++;
-          continue;
-        }
         const t = typeMap.get(o.typeId);
         out.push({
           key: o.id,
@@ -186,7 +181,7 @@ export function CommandPalette() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, search, texts, objectMap, objects, types, collections, tr, space, scope]);
 
-  useEffect(() => setIndex(0), [q]);
+  useEffect(() => setIndex(0), [q, scope]);
   useEffect(() => {
     listRef.current?.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
   }, [index]);

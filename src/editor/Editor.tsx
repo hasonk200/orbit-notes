@@ -1,4 +1,5 @@
-import { useT } from '../store/uiStore';
+import { getT, useT } from '../store/uiStore';
+import { showToast } from '../components/Toast';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EditorContent, Extension, InputRule, useEditor, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -696,7 +697,10 @@ export function ObjectEditor({ obj, autofocus, placeholder }: { obj: Obj; autofo
     return retryable;
   }, [id]);
   const flushInBackground = useCallback(() => {
-    void flush().catch((error) => console.error('Orbit could not save the note', error));
+    void flush().catch((error) => {
+      console.error('Orbit could not save the note', error);
+      showToast({ message: getT()('Couldn’t save all edits. Check your device storage and try again.') });
+    });
   }, [flush]);
 
   const onChange = useCallback(
@@ -713,9 +717,11 @@ export function ObjectEditor({ obj, autofocus, placeholder }: { obj: Obj; autofo
     const unregister = registerDraft(id, flush);
     const onHide = () => flushInBackground();
     window.addEventListener('beforeunload', onHide);
+    window.addEventListener('pagehide', onHide);
     document.addEventListener('visibilitychange', onHide);
     return () => {
       window.removeEventListener('beforeunload', onHide);
+      window.removeEventListener('pagehide', onHide);
       document.removeEventListener('visibilitychange', onHide);
       flushInBackground();
       unregister();
