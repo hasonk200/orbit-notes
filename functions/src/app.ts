@@ -60,6 +60,31 @@ export function createApp(options: {
     next();
   });
   app.use(express.json({ limit: '64kb' }));
+  // RFC 9207 issuer identification: every authorization response carries `iss` (the consent
+  // redirect in access.ts, and error redirects below), and the metadata says so. ChatGPT only
+  // uses its stable callback (https://chatgpt.com/connector_platform_oauth_redirect) with servers
+  // that advertise this. Otherwise it makes a new callback URL for every connector, which would
+  // have to be added to ORBIT_AI_REDIRECT_URIS and redeployed for each person who connects.
+  app.get('/.well-known/oauth-authorization-server', (_req, res, next) => {
+    const json = res.json.bind(res);
+    res.json = ((body: Record<string, unknown>) =>
+      json({ ...body, authorization_response_iss_parameter_supported: true })) as typeof res.json;
+    next();
+  });
+  app.use('/authorize', (_req, res, next) => {
+    const redirect = res.redirect.bind(res) as (status: number, url: string) => void;
+    res.redirect = ((...args: [number, string] | [string]) => {
+      const [status, url] = args.length === 2 ? args : [302, args[0]];
+      const target = new URL(url, issuer);
+      // The SDK reports invalid scopes and similar errors straight to the client's callback.
+      if (target.searchParams.has('error') && !target.searchParams.has('iss')) {
+        target.searchParams.set('iss', issuer.href);
+        return redirect(status, target.href);
+      }
+      return redirect(status, url);
+    }) as typeof res.redirect;
+    next();
+  });
   app.use(mcpAuthRouter({ provider: access.provider, issuerUrl: issuer, resourceServerUrl: resource,
     scopesSupported: [READ, WRITE], resourceName: 'Orbit' }));
 

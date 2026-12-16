@@ -13,6 +13,7 @@ import { createApp } from '../src/app';
 const emulators = Boolean(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST);
 const server = createServer();
 const callback = 'http://127.0.0.1:49312/return';
+const chatgptCallback = 'https://chatgpt.com/connector_platform_oauth_redirect';
 const appUrl = 'http://127.0.0.1:5175/orbit-notes/';
 let firebase: App;
 let base: string;
@@ -28,7 +29,7 @@ before(async () => {
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Test server not listening.');
   base = 'http://127.0.0.1:' + address.port;
-  server.on('request', createApp({ db, auth: getAuth(firebase), serviceUrl: base, appUrl, redirectUris: [callback], local: true }));
+  server.on('request', createApp({ db, auth: getAuth(firebase), serviceUrl: base, appUrl, redirectUris: [callback, chatgptCallback], local: true }));
 });
 
 after(async () => {
@@ -707,4 +708,111 @@ test('MCP refuses the idle SSE stream so a connected AI app cannot keep the serv
   const tools = await client.listTools();
   assert.ok(tools.tools.some((tool) => tool.name === 'search_notes'));
   await client.close();
+});
+
+test('ChatGPT connects through its stable callback, and its connection never sees private notes or routines', { skip: !emulators }, async () => {
+  const user = await account();
+  const resource = base + '/mcp';
+
+  // RFC 9207: ChatGPT uses its one stable callback only when the protected resource and the
+  // OAuth metadata name the same issuer (exact string match) and the server returns `iss`.
+  const protectedResource = (await request('GET', '/.well-known/oauth-protected-resource/mcp')).body;
+  const metadata = (await request('GET', '/.well-known/oauth-authorization-server')).body;
+  assert.deepEqual(protectedResource.authorization_servers, [metadata.issuer]);
+  assert.equal(metadata.issuer, base + '/');
+  assert.equal(metadata.authorization_response_iss_parameter_supported, true);
+  assert.ok(metadata.registration_endpoint);
+
+  const clientId = (await request('POST', '/register', undefined, {
+    client_name: 'ChatGPT', token_endpoint_auth_method: 'none', redirect_uris: [chatgptCallback],
+    grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'],
+  }, 201)).body.client_id;
+
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const authorize = (extra: Record<string, string> = {}) => fetch(base + '/authorize?' + new URLSearchParams({
+    response_type: 'code', client_id: clientId, redirect_uri: chatgptCallback, code_challenge: challenge,
+    code_challenge_method: 'S256', resource, state: 'chatgpt-state', ...extra,
+  }), { redirect: 'manual' });
+
+  // Errors the SDK sends straight back to ChatGPT carry `iss` too.
+  const refused = await authorize({ scope: 'orbit:everything' });
+  assert.equal(refused.status, 302);
+  const refusedUrl = new URL(refused.headers.get('location')!);
+  assert.equal(refusedUrl.origin + refusedUrl.pathname, chatgptCallback);
+  assert.equal(refusedUrl.searchParams.get('error'), 'invalid_scope');
+  assert.equal(refusedUrl.searchParams.get('iss'), metadata.issuer);
+  assert.equal(refusedUrl.searchParams.get('state'), 'chatgpt-state');
+
+  // The person approves in Orbit, signed in with their own account.
+  const started = await authorize({ scope: 'orbit:read orbit:write' });
+  assert.equal(started.status, 302);
+  const id = new URLSearchParams(new URL(started.headers.get('location')!).hash.slice(1)).get('ai_request')!;
+  const pending = await manage(user.idToken, '/consent/' + id);
+  assert.equal(pending.name, 'ChatGPT');
+  assert.equal(pending.destination, 'chatgpt.com');
+  const approved = new URL((await manage(user.idToken, '/consent/' + id, { choice: 'write' })).redirect);
+  assert.equal(approved.origin + approved.pathname, chatgptCallback);
+  assert.equal(approved.searchParams.get('iss'), metadata.issuer);
+  assert.equal(approved.searchParams.get('state'), 'chatgpt-state');
+
+  const response = await fetch(base + '/token', { method: 'POST', body: new URLSearchParams({
+    grant_type: 'authorization_code', code: approved.searchParams.get('code')!, code_verifier: verifier,
+    redirect_uri: chatgptCallback, client_id: clientId, resource,
+  }) });
+  const tokens = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(tokens));
+  assert.equal(tokens.scope, 'orbit:read orbit:write');
+  assert.ok(tokens.refresh_token);
+
+  // The person's private project and routine, next to a public note for contrast.
+  const SECRET = 'ChatGPT看不到的秘密QZX';
+  const objects = db.collection('users').doc(user.localId).collection('objects');
+  const meta = db.collection('users').doc(user.localId).collection('meta');
+  const now = Date.now();
+  const note = (id: string, title: string, extra: object = {}) => objects.doc(id).set({ json: JSON.stringify({
+    id, typeId: 'project', title, icon: null, cover: null, props: {}, tags: [], createdAt: now, updatedAt: now, dailyDate: null, deletedAt: null,
+    content: { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: title + ' 內容' }] },
+      { type: 'taskList', content: [{ type: 'taskItem', attrs: { checked: false, taskId: id + '-task' }, content: [{ type: 'paragraph', content: [{ type: 'text', text: title + ' 待辦' }] }] }] },
+    ] }, ...extra,
+  }), updatedAt: now, deleted: false });
+  await note('chatgpt-secret', SECRET + ' 計畫', { private: true });
+  await note('chatgpt-open', 'Shared plan');
+  const routine = { id: 'chatgpt-diary', title: SECRET + ' 習慣', cadence: 'daily', completions: {}, order: 0, timeSlot: 'anytime', contextId: null, createdAt: 1, updatedAt: 1, private: true };
+  await meta.doc('routine-chatgpt-diary').set({ json: JSON.stringify(routine), updatedAt: 1, deleted: false });
+
+  // ChatGPT calls tools over MCP with the OAuth token it just got.
+  const client = new Client({ name: 'openai-mcp', version: '1.0.0' });
+  await client.connect(new StreamableHTTPClientTransport(new URL(resource), {
+    requestInit: { headers: { Authorization: 'Bearer ' + tokens.access_token, Origin: 'https://chatgpt.com' } },
+  }));
+  const tools = (await client.listTools()).tools.map((tool) => tool.name);
+  assert.ok(tools.includes('create_note') && tools.includes('search_notes'));
+
+  const seen: unknown[] = [];
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const result = await client.callTool({ name, arguments: args });
+    seen.push(result);
+    return result;
+  };
+  const found = await call('search_notes', { type_id: 'project' });
+  assert.match(JSON.stringify(found), /chatgpt-open/);
+  await call('search_notes', { query: SECRET });
+  await call('search_notes', {});
+  await call('list_tasks', {});
+  await call('list_routines', { date: '2026-12-16' });
+  await call('get_ai_context', {});
+  assert.equal((await call('get_note', { note_id: 'chatgpt-secret' })).isError, true);
+  assert.equal((await call('update_note', { request_id: randomUUID(), note_id: 'chatgpt-secret', version: '1:x', title: 'x' })).isError, true);
+  assert.equal((await call('append_to_note', { request_id: randomUUID(), note_id: 'chatgpt-secret', text: 'x' })).isError, true);
+  assert.equal((await call('complete_routine', { request_id: randomUUID(), routine_id: 'chatgpt-diary', date: '2026-12-16' })).isError, true);
+  await client.close();
+
+  const everything = JSON.stringify(seen);
+  assert.ok(!everything.includes(SECRET), 'private text reached ChatGPT');
+  assert.ok(!everything.includes('chatgpt-secret-task'));
+  assert.ok(!everything.includes('chatgpt-diary'));
+  // Nothing was written over the private note.
+  assert.equal(JSON.parse((await objects.doc('chatgpt-secret').get()).data()!.json).title, SECRET + ' 計畫');
 });
