@@ -100,9 +100,15 @@ export function createApp(options: {
     }
   }
 
+  // Orbit's own apps load the same frontend from fixed local origins: the desktop app (Tauri:
+  // http://tauri.localhost on Windows, tauri://localhost on macOS/Linux) and the phone apps
+  // (Capacitor: https://localhost on Android, capacitor://localhost on iOS). No website can
+  // use these origins, and every /manage call still needs the account's Firebase sign-in.
+  const appOrigins = new Set([appUrl.origin, 'http://tauri.localhost', 'https://tauri.localhost',
+    'tauri://localhost', 'https://localhost', 'capacitor://localhost']);
   const managementOrigin: RequestHandler = (req, res, next) => {
     const origin = req.get('Origin');
-    if (origin && origin !== appUrl.origin) return next(new ApiError(403, 'This origin cannot manage Orbit connections.'));
+    if (origin && !appOrigins.has(origin)) return next(new ApiError(403, 'This origin cannot manage Orbit connections.'));
     if (origin) {
       res.vary('Origin');
       res.set('Access-Control-Allow-Origin', origin);

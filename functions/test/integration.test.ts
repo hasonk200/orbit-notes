@@ -816,3 +816,26 @@ test('ChatGPT connects through its stable callback, and its connection never see
   // Nothing was written over the private note.
   assert.equal(JSON.parse((await objects.doc('chatgpt-secret').get()).data()!.json).title, SECRET + ' 計畫');
 });
+
+test('AI settings work from the Orbit desktop and phone apps, and other websites stay blocked', { skip: !emulators }, async () => {
+  const alice = await account();
+  const call = (origin: string, method = 'GET') => fetch(base + '/manage/connections', {
+    method, headers: { Origin: origin, Authorization: 'Bearer ' + alice.idToken, 'Access-Control-Request-Method': 'GET' },
+  });
+  for (const origin of [new URL(appUrl).origin, 'http://tauri.localhost', 'https://tauri.localhost', 'tauri://localhost', 'https://localhost', 'capacitor://localhost']) {
+    const preflight = await call(origin, 'OPTIONS');
+    assert.equal(preflight.status, 204, origin);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), origin);
+    const listed = await call(origin);
+    assert.equal(listed.status, 200, origin);
+    assert.ok(Array.isArray((await listed.json()).grants));
+  }
+  for (const origin of ['https://evil.example', 'http://localhost', 'https://tauri.localhost.evil.example', 'null']) {
+    const blocked = await call(origin);
+    assert.equal(blocked.status, 403, origin);
+    assert.equal(blocked.headers.get('access-control-allow-origin'), null);
+  }
+  // The local origins still need the account's own sign-in.
+  const anonymous = await fetch(base + '/manage/connections', { headers: { Origin: 'http://tauri.localhost' } });
+  assert.equal(anonymous.status, 401);
+});
