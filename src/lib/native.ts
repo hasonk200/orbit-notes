@@ -229,9 +229,83 @@ function finishAndroidSignIn(url: string): void {
   void import('../sync/firebase').then((m) => m.finishAndroidSignIn(url));
 }
 
+/** Top-level routes that belong inside the Orbit app (excludes standalone auth pages /connect, /desktop-auth). */
+const ORBIT_APP_ROUTES = new Set([
+  'o',
+  'calendar',
+  'daily',
+  'type',
+  'todos',
+  'routines',
+  'tasks',
+  'graph',
+  'tags',
+  'trash',
+  'settings',
+  'home',
+]);
+
+/**
+ * If `href` points to an Orbit page (on the public website or the current app origin),
+ * return its in-app route (pathname + search). Returns null for external sites, standalone
+ * auth/bridge pages (/connect, /desktop-auth), #ai_request links, and non-app schemes.
+ */
+export function resolveOrbitRoute(
+  href: string,
+  currentHref = typeof window !== 'undefined' ? window.location.href : `${WEB_APP_URL}/`,
+  basePath = '/',
+): string | null {
+  const raw = href.trim();
+  if (!raw || raw.startsWith('#')) return null;
+  let url: URL;
+  let current: URL;
+  let webBase: URL;
+  try {
+    webBase = new URL(WEB_APP_URL);
+    current = new URL(currentHref);
+    url = new URL(raw, current);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:' && url.protocol !== current.protocol) {
+    return null;
+  }
+  if (url.hash && new URLSearchParams(url.hash.slice(1)).has('ai_request')) {
+    return null;
+  }
+  const stripPrefix = (pathname: string, prefix: string): string | null => {
+    const normPrefix = prefix.replace(/\/+$/, '');
+    if (!normPrefix) return pathname.startsWith('/') ? pathname : `/${pathname}`;
+    if (pathname === normPrefix) return '/';
+    if (pathname.startsWith(`${normPrefix}/`)) return pathname.slice(normPrefix.length);
+    return null;
+  };
+  let appPath: string | null = null;
+  if (url.origin === webBase.origin) appPath = stripPrefix(url.pathname, webBase.pathname);
+  if (appPath === null && url.origin === current.origin) appPath = stripPrefix(url.pathname, basePath);
+  if (appPath === null) return null;
+
+  const normalized = appPath.replace(/\/+$/, '') || '/';
+  const first = normalized.split('/').filter(Boolean)[0] ?? '';
+  return first === '' || ORBIT_APP_ROUTES.has(first) ? normalized + url.search : null;
+}
+
+type OrbitLinkHandler = (route: string, event: MouseEvent) => void;
+let orbitLinkHandler: OrbitLinkHandler | null = null;
+let orbitBasePath = '/';
+
+/** Register the in-app navigator used when the user clicks an Orbit link anywhere in the app. */
+export function setOrbitLinkHandler(handler: OrbitLinkHandler | null, basePath = '/'): () => void {
+  orbitLinkHandler = handler;
+  orbitBasePath = basePath;
+  return () => {
+    if (orbitLinkHandler === handler) orbitLinkHandler = null;
+  };
+}
+
 let initialized = false;
 
-/** Wire native shell hooks (Android back button, external link opening in Tauri). */
+/** Wire native shell hooks (Android back button, in-app Orbit link interception, external link opening in Tauri). */
 export function initNative(): void {
   if (initialized || typeof window === 'undefined' || typeof document === 'undefined') return;
   initialized = true;
@@ -254,29 +328,38 @@ export function initNative(): void {
       .catch(() => undefined);
   }
 
-  if (isTauri()) {
-    document.addEventListener(
-      'click',
-      (event) => {
-        if (event.defaultPrevented || event.button !== 0) return;
-        const a = (event.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
-        if (!a) return;
-        const href = a.getAttribute('href') ?? '';
-        if (!/^(?:https?|mailto):/i.test(href)) return;
-        const isMailto = /^mailto:/i.test(href);
-        let external = isMailto || a.target === '_blank';
-        if (!external) {
-          try {
-            external = new URL(href, window.location.href).origin !== window.location.origin;
-          } catch {
-            external = false;
-          }
+  document.addEventListener(
+    'click',
+    (event) => {
+      if (event.defaultPrevented || event.button !== 0) return;
+      const a = (event.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!a) return;
+      const href = a.getAttribute('href') ?? '';
+      if (orbitLinkHandler && !event.shiftKey && !a.hasAttribute('download')) {
+        const route = resolveOrbitRoute(href, window.location.href, orbitBasePath);
+        if (route !== null) {
+          event.preventDefault();
+          // TipTap's openOnClick handler ignores defaultPrevented and calls window.open directly.
+          event.stopPropagation();
+          orbitLinkHandler(route, event);
+          return;
         }
-        if (!external) return;
-        event.preventDefault();
-        void openExternalUrl(href);
-      },
-      true,
-    );
-  }
+      }
+      if (!isTauri()) return;
+      if (!/^(?:https?|mailto):/i.test(href)) return;
+      const isMailto = /^mailto:/i.test(href);
+      let external = isMailto || a.target === '_blank';
+      if (!external) {
+        try {
+          external = new URL(href, window.location.href).origin !== window.location.origin;
+        } catch {
+          external = false;
+        }
+      }
+      if (!external) return;
+      event.preventDefault();
+      void openExternalUrl(href);
+    },
+    true,
+  );
 }

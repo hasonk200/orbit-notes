@@ -17,7 +17,7 @@ import { getOrCreateDayNote } from './db/indexers';
 import { todayISO } from './lib/dates';
 import { isComposing } from './lib/keyboard';
 import { dismissTopOverlay } from './lib/overlayBack';
-import { onOpenLocalFile, takePendingLocalFiles } from './lib/native';
+import { onOpenLocalFile, setOrbitLinkHandler, takePendingLocalFiles } from './lib/native';
 // Sign-in pages need the Firebase SDK; load them only when they are opened.
 const ConnectPage = lazy(() => import('./views/ConnectPage').then((m) => ({ default: m.ConnectPage })));
 const DesktopAuthPage = lazy(() => import('./views/DesktopAuthPage').then((m) => ({ default: m.DesktopAuthPage })));
@@ -193,6 +193,29 @@ export default function App() {
     });
     return () => unlisten();
   }, [navigate]);
+
+  const standalone = location.pathname === '/connect' || location.pathname === '/desktop-auth';
+  useEffect(() => {
+    if (standalone) return;
+    return setOrbitLinkHandler((route, event) => {
+      if ((event.ctrlKey || event.metaKey) && !isMobileNow()) {
+        openTab(route, false);
+        return;
+      }
+      const inSplit = !!(event.target as HTMLElement | null)?.closest?.('.pane-split');
+      if (event.altKey && !isMobileNow()) {
+        if (inSplit && splitCtxRef.current) splitCtxRef.current.go(route);
+        else useUI.getState().openSplit(route);
+        return;
+      }
+      if (inSplit && splitCtxRef.current) {
+        splitCtxRef.current.go(route);
+        return;
+      }
+      mainCtxRef.current.go(route);
+      if (window.innerWidth < 820) setSidebar(false);
+    }, import.meta.env.BASE_URL);
+  }, [standalone, setSidebar]);
 
   // The approval & desktop auth bridge pages stand on their own, without the sidebar or notes.
   if (location.pathname === '/connect') return <Suspense fallback={<div className="boot">{tr('Loading Orbit…')}</div>}><ConnectPage /></Suspense>;
