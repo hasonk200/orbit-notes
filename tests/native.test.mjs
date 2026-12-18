@@ -12,6 +12,7 @@ import {
   parseAndroidAuthCallback,
   parseAndroidAuthParams,
   parseDesktopAuthParams,
+  resolveOrbitRoute,
   suggestCopyPath,
 } from '../src/lib/native.ts';
 
@@ -65,4 +66,31 @@ test('Android sign-in: page params, return link and callback parsing round-trip'
   assert.equal(parseAndroidAuthCallback(`https://evil.example/auth?state=${state}&access_token=x`), null);
   assert.equal(parseAndroidAuthCallback(`io.github.hasonk200.orbit://other?state=${state}&access_token=x`), null);
   assert.equal(parseAndroidAuthCallback(`io.github.hasonk200.orbit://auth?state=${state}`), null);
+});
+
+test('resolveOrbitRoute intercepts Orbit URLs across web, Tauri, and Capacitor', () => {
+  const noteUrl = 'https://hasonk200.github.io/orbit-notes/o/abc123';
+  assert.equal(resolveOrbitRoute(noteUrl, 'tauri://localhost/', '/'), '/o/abc123');
+  assert.equal(resolveOrbitRoute(noteUrl, 'https://localhost/', '/'), '/o/abc123');
+  assert.equal(resolveOrbitRoute(noteUrl, 'https://hasonk200.github.io/orbit-notes/home', '/orbit-notes/'), '/o/abc123');
+  assert.equal(resolveOrbitRoute('https://hasonk200.github.io/orbit-notes/o/abc123/', 'https://localhost/', '/'), '/o/abc123');
+  assert.equal(resolveOrbitRoute('https://hasonk200.github.io/orbit-notes/o/note%201?new=1', 'https://localhost/', '/'), '/o/note%201?new=1');
+  assert.equal(resolveOrbitRoute('https://hasonk200.github.io/orbit-notes/calendar?mode=day&date=2026-12-18', 'tauri://localhost/', '/'), '/calendar?mode=day&date=2026-12-18');
+  assert.equal(resolveOrbitRoute('https://hasonk200.github.io/orbit-notes/routines', 'https://localhost/', '/'), '/routines');
+  assert.equal(resolveOrbitRoute('https://hasonk200.github.io/orbit-notes/', 'https://localhost/', '/'), '/');
+  assert.equal(resolveOrbitRoute('https://hasonk200.github.io/orbit-notes', 'https://localhost/', '/'), '/');
+  assert.equal(resolveOrbitRoute('/o/local-dev', 'http://localhost:5175/home', '/'), '/o/local-dev');
+  assert.equal(resolveOrbitRoute('/orbit-notes/tags/work', 'https://hasonk200.github.io/orbit-notes/home', '/orbit-notes/'), '/tags/work');
+
+  // External links, lookalike hosts, standalone auth bridges, and non-app schemes stay untouched.
+  assert.equal(resolveOrbitRoute('https://google.com', 'https://localhost/', '/'), null);
+  assert.equal(resolveOrbitRoute('https://evil.example/orbit-notes/o/abc123', 'https://localhost/', '/'), null);
+  assert.equal(resolveOrbitRoute('https://hasonk200.github.io/other-app/o/abc123', 'https://localhost/', '/'), null);
+  assert.equal(resolveOrbitRoute('https://hasonk200.github.io/orbit-notes/desktop-auth?app=android&state=0123456789abcdef', 'https://localhost/', '/'), null);
+  assert.equal(resolveOrbitRoute('https://hasonk200.github.io/orbit-notes/connect#ai_request=abc', 'https://localhost/', '/'), null);
+  assert.equal(resolveOrbitRoute('https://hasonk200.github.io/orbit-notes/#ai_request=abc', 'https://localhost/', '/'), null);
+  assert.equal(resolveOrbitRoute('https://hasonk200.github.io/orbit-notes/download', 'https://localhost/', '/'), null);
+  assert.equal(resolveOrbitRoute('mailto:hi@example.com', 'https://localhost/', '/'), null);
+  assert.equal(resolveOrbitRoute('file:///C:/notes.md', 'https://localhost/', '/'), null);
+  assert.equal(resolveOrbitRoute('#section', 'https://hasonk200.github.io/orbit-notes/settings', '/orbit-notes/'), null);
 });
