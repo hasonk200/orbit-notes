@@ -6,6 +6,7 @@ import { assignTaskIds, docText, emptyDoc, extractTags, extractTasks, patchTaskI
 import { dailyTitle } from '../../src/lib/dates';
 import { markdownToBlocks } from '../../src/lib/markdown';
 import { InsertError, insertMarkdown } from '../../src/lib/insertMarkdown';
+import { blockOutline, deleteBlockInDoc, docTextForAi, EditError, replaceTextInDoc, setTableCellInDoc, setTaskTextInDoc } from '../../src/lib/aiEdits';
 import { appendAiNote, HANDBOOK_ID, handbookTemplate, handbookTitle, MAX_AI_NOTE_LENGTH } from '../../src/lib/aiNotes';
 import { appendTask } from '../../src/lib/taskInput';
 import { AI_DOC_TYPE, AI_LOG_TYPE, aiDocTitle, aiLogId, aiLogTitle, appendAiWork, spaceOf } from '../../src/lib/spaces';
@@ -74,7 +75,7 @@ export const operations = {
     space: space.optional().describe('Only notes in the user’s own space ("me") or the AI workspace ("ai"). Omit to search both.'),
     in_trash: z.boolean().default(false), limit: page, cursor: z.string().max(1000).optional(),
   }), write: false },
-  get_note: { description: 'Read a note, its fields (props, such as a project’s status and due date), its version, and its tasks. Use next_offset to read more text.', input: z.object({
+  get_note: { description: 'Read a note, its fields (props, such as a project’s status and due date), its version, and its tasks. Use next_offset to read more text. Blocks without text (calendar views, live searches, images, dividers) show in the text as one [bracketed] line. With offset 0 you also get blocks: the note’s top-level blocks numbered from 1 (kind, short text, and for tables their table number, rows and columns), for update_note’s delete_block and set_table_cell.', input: z.object({
     ...target, offset: z.number().int().min(0).max(1000000).default(0),
   }), write: false },
   list_tasks: { description: 'List the items on Orbit’s To-do and Tasks pages: every to-do and project task in the user’s notes, with its source note. Filter by kind ("todo" or "task"), AI to-do kind ("confirm": waiting for the user, "next": left for the next AI session), completion, or due date. A page can hold fewer items than the limit while there are more: keep following next_cursor until it is null.', input: z.object({
@@ -116,26 +117,45 @@ export const operations = {
   append_to_note: { description: 'Append Markdown text to the end of a note, preserving existing content. To add lines elsewhere, use update_note with insert_text.', input: z.object({
     ...request, ...target, text: markdown,
   }), write: true },
-  update_note: { description: 'Change a note without touching the rest of it. Use exactly one content change: insert_text adds Markdown right after (or before) the line that contains a unique fragment, which is how to add lines in the middle of a note; replace_text swaps one unique text fragment inside a single editor text node (keeps formatting and links); replace_body rewrites the whole body from Markdown and drops links to other notes, tags, dates, supertag fields and task details that the new Markdown does not repeat. title renames the note, and props sets its fields (such as a project’s status or due date; see list_types). Every change can be undone with undo_change.', input: z.object({
-    ...request, ...existing, title: title.optional(), props: props.optional(), replace_text: z.object({ from: text, to: z.string().max(20000) }).optional(),
+  update_note: { description: 'Change a note without touching the rest of it. Use at most one content change: insert_text adds Markdown right after (or before) the line that contains a unique fragment, which is how to add lines in the middle of a note; replace_text swaps a text fragment inside one line (it may cross bold or italic text, works in to-do items and table cells, but not across a link, tag or date; pass occurrence when the fragment appears more than once); set_table_cell sets one table cell by table, row and column number; delete_block removes one block, by its index from get_note’s blocks (any block: a table, a calendar view, an image) or by a fragment of one line (paragraph, heading, list or to-do item); replace_body rewrites the whole body from Markdown and drops links to other notes, tags, dates, supertag fields and task details that the new Markdown does not repeat. title renames the note, and props sets its fields (such as a project’s status or due date; see list_types). Every change can be undone with undo_change.', input: z.object({
+    ...request, ...existing, title: title.optional(), props: props.optional(), replace_text: z.object({
+      from: text, to: z.string().max(20000),
+      occurrence: z.number().int().min(1).max(1000).optional().describe('Which match to change when the text appears more than once, 1 = first in reading order.'),
+    }).optional(),
+    set_table_cell: z.object({
+      table: z.number().int().min(1).max(500).describe('Which table in the note, 1 = first (see blocks in get_note).'),
+      row: z.number().int().min(1).max(5000).describe('Row number; the header row is 1.'),
+      column: z.number().int().min(1).max(100),
+      text: z.string().max(5000).describe('The cell’s new text, one line. An empty string clears the cell.'),
+    }).optional(),
+    delete_block: z.object({
+      index: z.number().int().min(1).max(100000).optional().describe('A top-level block number from get_note’s blocks.'),
+      anchor: text.optional().describe('A fragment of exactly one line to delete (with anything nested under that list item).'),
+    }).refine((v) => (v.index === undefined) !== (v.anchor === undefined), 'Give either index or anchor.').optional(),
     insert_text: z.object({
       anchor: text.describe('A fragment that appears in exactly one line (paragraph, heading, list or to-do item) of the note.'),
       text: markdown,
       position: z.enum(['after', 'before']).default('after').describe('Put the new text after (default) or before that line. Next to a list item, new list items join that list.'),
     }).optional(),
     replace_body: markdown.optional(),
-  }).refine((input) => input.title !== undefined || input.props !== undefined || input.replace_text !== undefined || input.insert_text !== undefined || input.replace_body !== undefined, 'Supply a title, props, insert_text, replace_text or replace_body.')
-    .refine((input) => [input.replace_text, input.insert_text, input.replace_body].filter((v) => v !== undefined).length <= 1, 'Use only one of insert_text, replace_text or replace_body per call.'), write: true },
+  }).refine((input) => input.title !== undefined || input.props !== undefined || [input.replace_text, input.insert_text, input.replace_body, input.set_table_cell, input.delete_block].some((v) => v !== undefined), 'Supply a title, props, insert_text, replace_text, set_table_cell, delete_block or replace_body.')
+    .refine((input) => [input.replace_text, input.insert_text, input.replace_body, input.set_table_cell, input.delete_block].filter((v) => v !== undefined).length <= 1, 'Use only one of insert_text, replace_text, set_table_cell, delete_block or replace_body per call.'), write: true },
   add_ai_note: { description: 'Leave a short note for future AI sessions. With note_id it is added to that note’s AI notes: what you changed and why, what is still open, what to watch out for. Without note_id it goes to the AI handbook, for things that apply everywhere (the user’s preferences, habits, rules). AI notes are kept apart from the note body and folded away for the user; get_note and get_ai_context return them as ai_notes. Do not repeat what the note itself already says.', input: z.object({
     ...request, note_id: id.optional().describe('The note this is about. Omit to write in the AI handbook.'), text: z.string().trim().min(1).max(MAX_AI_NOTE_LENGTH),
   }), write: true },
+  update_ai_note: { description: 'Correct or delete an AI note you wrote earlier (for example a wrong date). Use its id from ai_notes in get_note or get_ai_context. You can only change notes written by your own AI app, never the user’s. Can be undone with undo_change.', input: z.object({
+    ...request, note_id: id.optional().describe('The note it is on. Omit for the AI handbook.'),
+    ai_note_id: z.string().min(1).max(200), text: z.string().trim().min(1).max(MAX_AI_NOTE_LENGTH).optional().describe('The corrected text.'),
+    delete: z.boolean().optional().describe('true to delete the AI note.'),
+  }).refine((input) => (input.text !== undefined) !== (input.delete === true), 'Give either text or delete: true.'), write: true },
   add_task: { description: 'Add a linked to-do or project task inside a source note so it appears in Orbit. Set ai_todo to make it one of the AI workspace’s to-dos: "confirm" when the user needs to check something, "next" for work you leave for the next AI session.', input: z.object({
     ...request, ...target, text: z.string().trim().min(1).max(2000), ...taskFields,
     ai_todo: aiTodoKind.optional(), date: date.optional().describe('With ai_todo: today’s date in the user’s local calendar.'),
   }), write: true },
-  update_task: { description: 'Complete, reopen, reschedule, reprioritize, or change kind ("todo" / "task") of a task in its source note. Read the note for the task ID and version.', input: z.object({
+  update_task: { description: 'Complete, reopen, reschedule, reprioritize, rename (text), or change kind ("todo" / "task") of a task in its source note. Read the note for the task ID and version.', input: z.object({
     ...request, ...existing, task_id: id, done: z.boolean().optional(), ...taskFields,
-  }).refine((input) => input.done !== undefined || input.due !== undefined || input.priority !== undefined || input.kind !== undefined, 'Supply a task change.'), write: true },
+    text: z.string().trim().min(1).max(2000).optional().describe('New text for the task. Links, tags and dates on the line are kept after it.'),
+  }).refine((input) => input.done !== undefined || input.due !== undefined || input.priority !== undefined || input.kind !== undefined || input.text !== undefined, 'Supply a task change.'), write: true },
   complete_routine: { description: 'Check off a routine for a day, or clear that check with done: false. Use the routine id from list_routines. A weekend routine counts once per weekend and a monthly one once per month; during a monthly routine’s reminder window the check counts for its coming day. For a heads-up routine this is the user’s “Got it”. Nothing changes if the routine is already in that state. Can be undone with undo_change.', input: z.object({
     ...request, routine_id: id, date: date.describe('The day in the user’s local calendar, usually today.'),
     done: z.boolean().default(true).describe('true (default) to check it off, false to clear the check.'),
@@ -186,7 +206,7 @@ async function summary(note: Obj, appUrl: URL) {
 
 /** AI notes as the API returns them: newest last, at most the latest 30. */
 function publicAiNotes(note: Obj) {
-  return (note.aiNotes ?? []).slice(-30).map((n: AiNote) => ({ at: new Date(n.at).toISOString(), by: n.by === 'me' ? 'user' : n.by, text: n.text }));
+  return (note.aiNotes ?? []).slice(-30).map((n: AiNote) => ({ id: n.id, at: new Date(n.at).toISOString(), by: n.by === 'me' ? 'user' : n.by, text: n.text }));
 }
 
 function textPage(value: string, offset: number) {
@@ -364,24 +384,14 @@ function replaceBody(content: JSONContent, body: string): JSONContent {
   return assignTaskIds({ ...content, content: blocks.length ? blocks : [{ type: 'paragraph' }] });
 }
 
-function replaceText(content: JSONContent, from: string, to: string) {
-  const next = structuredClone(content);
-  const matches: { parent: JSONContent; node: JSONContent; index: number }[] = [];
-  walk(next, (node, parent) => {
-    if (node.type !== 'text' || !node.text || !parent) return;
-    let offset = node.text.indexOf(from);
-    while (offset !== -1) {
-      matches.push({ parent, node, index: offset });
-      offset = node.text.indexOf(from, offset + 1);
-    }
-  });
-  if (matches.length !== 1) throw new ApiError(409, 'The text must occur exactly once inside one editor text node.');
-  const { parent, node, index } = matches[0];
-  const updated = node.text!.slice(0, index) + to + node.text!.slice(index + from.length);
-  if (updated.includes('\n') || updated.includes('\r')) throw new ApiError(400, 'To add new lines, use update_note with insert_text (or append_to_note for the end of the note).');
-  if (updated) node.text = updated;
-  else parent.content = parent.content!.filter((child) => child !== node);
-  return next;
+/** Run one of the exact edits in src/lib/aiEdits.ts, turning its problems into API errors. */
+function edit<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof EditError) throw new ApiError(error.status, error.message);
+    throw error;
+  }
 }
 
 function insertText(content: JSONContent, anchor: string, body: string, position: 'after' | 'before') {
@@ -503,7 +513,11 @@ export function createNotesService(db: Firestore, appUrl: URL) {
             linkedTypes: t.linkIds.map((lid) => typeCache.get(lid)),
           }),
         }));
-        return { ...await summary(note, appUrl), ...noteDetails(note), ai_notes: publicAiNotes(note), ...textPage(docText(note.content, (key) => `[[${key}]]`), input.offset), tasks };
+        const titleOf = (key: string) => `[[${key}]]`;
+        return {
+          ...await summary(note, appUrl), ...noteDetails(note), ai_notes: publicAiNotes(note), ...textPage(docTextForAi(note.content, titleOf), input.offset),
+          ...(input.offset === 0 ? { blocks: blockOutline(note.content, titleOf) } : {}), tasks,
+        };
       }
       case 'search_notes': {
         const input = operations.search_notes.input.parse(validation.data);
@@ -777,6 +791,7 @@ export function createNotesService(db: Firestore, appUrl: URL) {
       const noteId = undone?.note_id ?? args.note_id
         ?? (operation === 'add_ai_note' ? HANDBOOK_ID
           : operation === 'log_ai_work' ? aiLogId(args.date!)
+          : operation === 'update_ai_note' ? HANDBOOK_ID
           : operation === 'append_daily_note' ? 'daily-' + args.date : newNoteId);
       const noteRef = notes.doc(noteId);
       const snapshot = await tx.get(noteRef);
@@ -869,10 +884,13 @@ export function createNotesService(db: Firestore, appUrl: URL) {
             await checkLinked(applied.linked.filter((nid) => nid !== before!.id));
             fields = applied.props;
           }
+          const content = before!.content;
           after = { ...before!, title: args.title ?? before!.title, props: fields,
-            content: replacement ? replaceText(before!.content, replacement.from, replacement.to)
-              : args.insert_text ? insertText(before!.content, args.insert_text.anchor, args.insert_text.text, args.insert_text.position)
-              : args.replace_body !== undefined ? replaceBody(before!.content, args.replace_body) : before!.content };
+            content: replacement ? edit(() => replaceTextInDoc(content, replacement.from, replacement.to, replacement.occurrence))
+              : args.insert_text ? insertText(content, args.insert_text.anchor, args.insert_text.text, args.insert_text.position)
+              : args.set_table_cell ? edit(() => setTableCellInDoc(content, args.set_table_cell!))
+              : args.delete_block ? edit(() => deleteBlockInDoc(content, args.delete_block!))
+              : args.replace_body !== undefined ? replaceBody(content, args.replace_body) : content };
           break;
         }
         case 'add_ai_note': {
@@ -884,6 +902,15 @@ export function createNotesService(db: Firestore, appUrl: URL) {
             note.content = { type: 'doc', content: markdownToBlocks(handbookTemplate()) };
           }
           after = { ...note, aiNotes: appendAiNote(note.aiNotes, { id: input.request_id, at: now, by: actor.name, text: args.text }) };
+          break;
+        }
+        case 'update_ai_note': {
+          const args = operations.update_ai_note.input.parse(validation.data);
+          const list = before!.aiNotes ?? [];
+          const mine = list.find((n) => n.id === args.ai_note_id);
+          if (!mine) throw new ApiError(404, 'AI note not found. Use an id from ai_notes.');
+          if (mine.by !== actor.name) throw new ApiError(403, mine.by === 'me' ? 'This note was written by the user. Only the user can change it, in Orbit.' : 'Only the AI app that wrote this note can change it.');
+          after = { ...before!, aiNotes: args.delete ? list.filter((n) => n !== mine) : list.map((n) => (n === mine ? { ...n, text: args.text! } : n)) };
           break;
         }
         case 'add_task': {
@@ -901,7 +928,10 @@ export function createNotesService(db: Firestore, appUrl: URL) {
         case 'update_task': {
           const args = operations.update_task.input.parse(validation.data);
           taskId = args.task_id;
-          const content = patchTaskInDoc(before!.content, taskId, {
+          const renamed = args.text !== undefined ? edit(() => setTaskTextInDoc(before!.content, taskId!, args.text!)) : before!.content;
+          if (!renamed) throw new ApiError(404, 'Task not found in this note.');
+          const hasPatch = args.done !== undefined || args.due !== undefined || args.priority !== undefined || args.kind !== undefined;
+          const content = !hasPatch ? renamed : patchTaskInDoc(renamed, taskId, {
             ...(args.done !== undefined ? { checked: args.done } : {}),
             ...(args.due !== undefined ? { due: args.due } : {}),
             ...(args.priority !== undefined ? { priority: args.priority } : {}),
