@@ -4,10 +4,10 @@ import { projectTypeDrag, reorderVisible } from '../lib/reorder';
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 type Pending = { before: string[]; after: string[] };
 type Gesture = { ids: string[]; all: string[]; cancel: () => void; dispose: () => void };
-type Landing = { id: string; old: Map<string, number>; shadowTop: number; clear: () => void };
+type Landing = { id: string; shadowTop: number; clear: () => void };
 const translate = (y: number) => `translate3d(0, ${y}px, 0)`;
 
-/** Only a blank shadow follows the pointer. Keyed rows slide aside and settle at their actual positions. */
+/** Only a blank shadow follows the pointer. The source stays readable in its original position until the drop commits. */
 export function useTypeReorder(visible: string[], all: string[], save: (ids: string[]) => Promise<void>, onError: () => void) {
   const listRef = useRef<HTMLDivElement>(null);
   const shadowRef = useRef<HTMLDivElement>(null);
@@ -35,35 +35,21 @@ export function useTypeReorder(visible: string[], all: string[], save: (ids: str
     const shadow = shadowRef.current;
     if (!drop || !list || !shadow) return;
     landing.current = null;
-    // Reset the transforms and animate from the last *painted* positions, all before the next paint.
+    // Clear the insertion cue, then settle the blank shadow from its last painted position.
     drop.clear();
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || typeof shadow.animate !== 'function') return;
     const elements = rows();
     const placed = elements.find((el) => el.dataset.typeId === drop.id);
     const timing = { duration: 160, easing: 'cubic-bezier(.22,1,.36,1)' };
-    const tops = elements.map((el) => el.getBoundingClientRect().top);
     if (placed) {
       const origin = list.getBoundingClientRect().top;
       animations.current.push(shadow.animate(
         [{ transform: translate(drop.shadowTop - origin), opacity: 1 },
-          { transform: translate(tops[elements.indexOf(placed)] - origin), opacity: 0 }],
+          { transform: translate(placed.getBoundingClientRect().top - origin), opacity: 0 }],
         timing,
       ));
-      // The text/icon reappear in place, never flying after the ghost.
-      animations.current.push(placed.animate(
-        [{ opacity: 0 }, { opacity: 0, offset: .3 }, { opacity: 1 }],
-        { duration: 160, easing: 'linear' },
-      ));
-    }
-    for (let i = 0; i < elements.length; i++) {
-      const el = elements[i];
-      const previous = drop.old.get(el.dataset.typeId!);
-      if (el === placed || previous == null) continue;
-      const dy = previous - tops[i];
-      if (Math.abs(dy) >= 0.5) animations.current.push(el.animate(
-        [{ transform: translate(dy) }, { transform: translate(0) }],
-        timing,
-      ));
+      // The real item never fades out or travels with the shadow. Only its final DOM
+      // position changes on a committed drop; cancelling leaves it untouched.
     }
   });
   useLayoutEffect(() => () => {
@@ -110,13 +96,12 @@ export function useTypeReorder(visible: string[], all: string[], save: (ids: str
         if (scroll.scrollTop !== before) schedule(); // held near an edge
       }
       const next = project();
-      shadow.style.transform = translate(shadowOffset + next.offsets[from]);
+      shadow.style.transform = translate(shadowOffset + next.shadowY);
       // A pointer move does not render Sidebar or restyle the neighbours unless the slot actually changes.
       if (next.slot !== slot) {
+        elements[slot].removeAttribute('data-insert');
         slot = next.slot;
-        for (let i = 0; i < elements.length; i++) {
-          if (i !== from) elements[i].style.setProperty('--type-slide', `${next.offsets[i]}px`);
-        }
+        if (next.edge) elements[slot].dataset.insert = next.edge;
       }
     };
     const clear = () => {
@@ -124,7 +109,7 @@ export function useTypeReorder(visible: string[], all: string[], save: (ids: str
       group.classList.remove('is-held');
       shadow.style.removeProperty('height');
       shadow.style.removeProperty('transform');
-      for (const el of elements) el.style.removeProperty('--type-slide');
+      elements[slot].removeAttribute('data-insert');
     };
     const stop = () => {
       listeners.abort();
@@ -139,7 +124,6 @@ export function useTypeReorder(visible: string[], all: string[], save: (ids: str
       suppressClick.current = true;
       landing.current = {
         id, clear, shadowTop: shadow.getBoundingClientRect().top,
-        old: new Map(elements.map((el) => [el.dataset.typeId!, el.getBoundingClientRect().top])),
       };
       requestLanding((n) => n + 1);
       const picked = project().slot;

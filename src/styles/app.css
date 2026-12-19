@@ -3378,14 +3378,31 @@ span.olink-card {
 .sb-type-group > .nav-item:active {
   transform: none;
 }
-.sb-type-list.is-dragging .sb-type-group {
-  transform: translate3d(0, var(--type-slide, 0px), 0);
-  transition: transform 145ms var(--ease-out);
-}
 .sb-type-list.is-dragging .sb-type-group.is-held {
-  opacity: 0;
   pointer-events: none;
 }
+.sb-type-list.is-dragging .sb-type-group.is-held > .nav-item:not(.active) {
+  background: color-mix(in srgb, var(--text-2) 6%, transparent);
+}
+/* The type's actual row stays anchored and readable. Open a little breathing room
+   inside the target's edge, without translated rows covering the source. */
+.sb-type-list.is-dragging .nav-item > * {
+  transition: translate 120ms var(--ease-out);
+}
+.sb-type-group[data-insert='before'] > .nav-item > * { translate: 0 3px; }
+.sb-type-group[data-insert='after'] > .nav-item:last-child > *,
+.sb-type-group[data-insert='after'] > .sb-col-item:last-child > .nav-item > * { translate: 0 -3px; }
+.sb-type-group[data-insert]::after {
+  content: '';
+  position: absolute;
+  inset-inline: 9px;
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text-2) 35%, transparent);
+  pointer-events: none;
+}
+.sb-type-group[data-insert='before']::after { top: 0; }
+.sb-type-group[data-insert='after']::after { bottom: 0; }
 .sb-type-list.is-dragging .nav-item:not(.active):hover {
   background: transparent;
   color: var(--text-2);
@@ -3408,7 +3425,7 @@ span.olink-card {
 }
 .sb-type-list.is-dragging .sb-type-shadow { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
-  .sb-type-list.is-dragging .sb-type-group { transition: none; }
+  .sb-type-list.is-dragging .nav-item > * { transition: none; }
 }
 body.is-sorting,
 body.is-sorting * {
