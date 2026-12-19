@@ -224,6 +224,10 @@ test('blocksToMarkdown keeps a readable line for calendarBlock', () => {
     ]),
     '📅 #支出\n📅 project',
   );
+  assert.equal(
+    blocksToMarkdown([{ type: 'calendarBlock', attrs: { query: { source: 'type', type: 'project', field: '' } } }], { typeName: (id) => (id === 'project' ? 'Project' : undefined) }),
+    '📅 Project',
+  );
 });
 
 test('writableDateField, canDragCalendarEntry, and patchItemFieldInDoc support Notion drag-reschedule', () => {
@@ -236,11 +240,16 @@ test('writableDateField, canDragCalendarEntry, and patchItemFieldInDoc support N
     canDragCalendarEntry({ key: 'o:p1', date: '2026-12-18', label: 'Alpha', objectId: 'p1', fieldKey: 'due', isItem: true, done: null }, { source: 'type', type: 'project', field: 'due' }, projectType),
     true,
   );
-  // Page type has no date property, so automatic/note mode still allows dragging via dailyDate.
+  // Page type has no date property: nothing to write (dailyDate is only for daily notes), so it can't be dragged.
   const pageType = { id: 'page', name: 'Page', icon: '📄', color: '#8b8a86', order: 0, properties: [] };
   assert.equal(
     canDragCalendarEntry({ key: 'o:n1', date: '2026-12-18', label: 'Note', objectId: 'n1', isItem: true, done: null }, { source: 'type', type: 'page', field: '' }, pageType),
-    true,
+    false,
+  );
+  // "Note date" can't be moved either, even when the type has a date field.
+  assert.equal(
+    canDragCalendarEntry({ key: 'o:p1', date: '2026-12-18', label: 'Alpha', objectId: 'p1', isItem: true, done: null }, { source: 'type', type: 'project', field: 'note' }, projectType),
+    false,
   );
   assert.equal(
     canDragCalendarEntry({ key: 'o:daily-2026-12-18', date: '2026-12-18', label: 'Day', objectId: 'daily-2026-12-18', isItem: false, done: null }, { source: 'type', type: 'daily', field: '' }, dailyType),

@@ -5,6 +5,7 @@ import { Check, FilePlus2, FolderOpen, HardDrive, Orbit, RefreshCw, Save, X } fr
 import type { JSONContent } from '../db/schema';
 import { createObject } from '../db/indexers';
 import { blocksToMarkdown, markdownToBlocks } from '../lib/markdown';
+import { calendarTypeName } from '../editor/extensions/CalendarBlock';
 import {
   ensureMarkdownExt,
   fileNameFromPath,
@@ -148,7 +149,7 @@ export function LocalFileView({ path }: { path: string | null }) {
         setSaving(false);
         return;
       }
-      const md = blocksToMarkdown(content.content ?? []);
+      const md = blocksToMarkdown(content.content ?? [], { typeName: calendarTypeName });
       await writeLocalMarkdown(targetPath, md);
       setDirty(false);
       setSavedAt(nowTime());

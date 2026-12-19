@@ -5,6 +5,7 @@ import type { Mappable } from '@tiptap/pm/transform';
 import { liftListItem, sinkListItem } from '@tiptap/pm/schema-list';
 import type { EditorView } from '@tiptap/pm/view';
 import { blocksToMarkdown } from '../../lib/markdown';
+import { calendarTypeName } from './CalendarBlock';
 import type { JSONContent } from '../../db/schema';
 import { uid } from '../../lib/uid';
 
@@ -500,7 +501,7 @@ export function editSelectedBlock(state: EditorState, dispatch: Dispatch): boole
 export function selectionMarkdown(state: EditorState): string {
   const sel = state.selection;
   if (!isBlockSelection(sel)) return '';
-  return blocksToMarkdown(sel.content().content.toJSON() as JSONContent[]).trim();
+  return blocksToMarkdown(sel.content().content.toJSON() as JSONContent[], { typeName: calendarTypeName }).trim();
 }
 
 /** HTML for the selected blocks, in the same format a Ctrl+C would put on the clipboard. */
@@ -673,7 +674,7 @@ export const BlockSelectionKeys = Extension.create({
           },
           clipboardTextSerializer: (slice, view) => {
             if (!isBlockSelection(view.state.selection)) return '';
-            return blocksToMarkdown(slice.content.toJSON() as JSONContent[]).trim();
+            return blocksToMarkdown(slice.content.toJSON() as JSONContent[], { typeName: calendarTypeName }).trim();
           },
           handleKeyDown(view, event) {
             if (!isBlockSelection(view.state.selection)) return false;

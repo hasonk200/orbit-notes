@@ -74,8 +74,9 @@ const ITEMS: SlashItem[] = [
     run: (e, r) => e.chain().focus().deleteRange(r).insertContent({ type: 'liveSearch', attrs: { query: { tag: '' } } }).run(),
   },
   {
-    label: 'Calendar',
+    label: 'Calendar block',
     icon: '📅',
+    keywords: ['calendar', '日曆', '行事曆', '月曆'],
     hint: 'Month view of a type or tag',
     section: 'Links',
     run: (e, r) => e.chain().focus().deleteRange(r).insertContent({ type: 'calendarBlock', attrs: { query: { source: 'type', type: '', field: '' } } }).run(),
