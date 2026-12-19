@@ -52,8 +52,8 @@ export function extractTags(doc: JSONContent | undefined): string[] {
 }
 
 /**
- * Rewrite every `tag` node named `from` (case-insensitive) to `to`, plus any live-search
- * block asking for `from`. Supertag field values live under the type id, which does not
+ * Rewrite every `tag` node named `from` (case-insensitive) to `to`, plus any live-search or
+ * calendar block asking for `from`. Supertag field values live under the type id, which does not
  * change on a rename, so they need no moving. Returns a new doc, or null if nothing matched.
  */
 export function renameTagInDoc(doc: JSONContent | undefined, from: string, to: string): JSONContent | null {
@@ -68,6 +68,13 @@ export function renameTagInDoc(doc: JSONContent | undefined, from: string, to: s
     if (n.type === 'liveSearch') {
       const q = n.attrs?.query;
       if (q && String(q.tag ?? '').toLowerCase() === from) {
+        n.attrs = { ...n.attrs, query: { ...q, tag: to } };
+        found = true;
+      }
+    }
+    if (n.type === 'calendarBlock') {
+      const q = n.attrs?.query;
+      if (q?.source === 'tag' && String(q.tag ?? '').toLowerCase() === from) {
         n.attrs = { ...n.attrs, query: { ...q, tag: to } };
         found = true;
       }

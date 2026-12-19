@@ -330,7 +330,7 @@ export type RenameTagResult = { ok: true; name: string; changedObjects: number }
 
 /**
  * Rename a tag everywhere it appears: every note's tag nodes (which re-derives `Obj.tags`),
- * any live-search block asking for it, and the supertag type bound to it (retagging that
+ * any live-search or calendar block asking for it, and the supertag type bound to it (retagging that
  * type; if the new name already has its own unused supertag type, that empty shell is
  * dropped). Refuses when another tag already has that name, and refuses task tags
  * (#待辦/#todo/#任務/#task) whose name is the task kind itself. Runs in one transaction,

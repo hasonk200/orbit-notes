@@ -149,25 +149,30 @@ export function CommandPalette() {
         out.push({ key: o.id, icon: o.icon || t?.icon, label: displayTitle(o, tr), hint: t && typeLabel(t, tr), section: tr('Recent'), run: go(objPath(o.id)) });
       }
     }
-    const views: [string, string, string][] = [
-      ['📅', tr(space === 'ai' ? 'Today’s AI log' : 'Today’s note'), 'today'],
-      ['🗓️', tr('Diary'), '/calendar'],
-      ['✓', tr('To-do'), '/todos'],
-      ['🔁', tr('Routines'), '/routines'],
-      ['☑', tr('Tasks'), '/tasks'],
-      ['🕸', tr('Graph'), '/graph'],
-      ['#', tr('Tags'), '/tags'],
-      ['🧭', tr(space === 'ai' ? 'AI workspace home' : 'Explore'), '/home'],
-      ['🗑', tr('Trash'), '/trash'],
-      ['⚙', tr('Settings'), '/settings'],
-      ...typesForSpace(types, objects, space).map((t): [string, string, string] => [t.icon, tr('All {type}', { type: typeLabel(t, tr) }), `/type/${t.id}`]),
+    const views: [string, string, string, string][] = [
+      ['📅', tr(space === 'ai' ? 'Today’s AI log' : 'Today’s note'), 'today', space === 'ai' ? 'today ai log' : 'today daily note'],
+      ['🗓️', tr('Diary'), '/calendar', 'diary calendar'],
+      ['✓', tr('To-do'), '/todos', 'todo to-do'],
+      ['🔁', tr('Routines'), '/routines', 'routine routines'],
+      ['☑', tr('Tasks'), '/tasks', 'task tasks'],
+      ['🕸', tr('Graph'), '/graph', 'graph'],
+      ['#', tr('Tags'), '/tags', 'tag tags'],
+      ['🧭', tr(space === 'ai' ? 'AI workspace home' : 'Explore'), '/home', space === 'ai' ? 'ai workspace home' : 'explore home'],
+      ['🗑', tr('Trash'), '/trash', 'trash'],
+      ['⚙', tr('Settings'), '/settings', 'settings'],
+      ...typesForSpace(types, objects, space).map((t): [string, string, string, string] => [
+        t.icon,
+        tr('All {type}', { type: typeLabel(t, tr) }),
+        `/type/${t.id}`,
+        `all ${t.name} ${t.id === 'page' ? 'note' : ''}`,
+      ]),
       ...(space === 'ai' ? [] : collections).map((c) => {
         const t = typeMap.get(c.typeId);
-        return [c.icon || '📁', `${t ? typeLabel(t, tr) + ' / ' : ''}${c.name}`, `/type/${c.typeId}?collection=${c.id}`] as [string, string, string];
+        return [c.icon || '📁', `${t ? typeLabel(t, tr) + ' / ' : ''}${c.name}`, `/type/${c.typeId}?collection=${c.id}`, `${t?.name ?? ''} ${c.name}`] as [string, string, string, string];
       }),
     ];
-    for (const [icon, label, path] of views) {
-      if (query && !includesText(label, query)) continue;
+    for (const [icon, label, path, en] of views) {
+      if (query && !includesText(label, query) && !includesText(en, query)) continue;
       out.push({
         key: 'view-' + path,
         icon,

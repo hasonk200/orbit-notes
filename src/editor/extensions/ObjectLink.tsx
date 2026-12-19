@@ -5,15 +5,18 @@ import { mergeAttributes, Node } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
 import { PluginKey } from '@tiptap/pm/state';
 import Suggestion from '@tiptap/suggestion';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ExternalLink, Trash2, Unlink } from 'lucide-react';
 import { displayTitle, useData, useObject } from '../../store/dataStore';
 import { objPath, useOpen } from '../../store/pane';
-import { createObject } from '../../db/indexers';
+import { createObject, softDelete } from '../../db/indexers';
+import { askConfirm } from '../../components/ConfirmDialog';
 import { firstText } from '../../lib/content';
 import { runItem, suggestRender, type SuggestItem } from '../suggestStore';
 import { LinkPreview } from '../../components/LinkPreview';
 
-function ObjectLinkView({ node, updateAttributes, selected }: ReactNodeViewProps) {
+function ObjectLinkView({ node, updateAttributes, selected, editor, getPos }: ReactNodeViewProps) {
   const tr = useT();
   const id = node.attrs.id as string;
   const display = (node.attrs.display as string) === 'card' ? 'card' : 'inline';
@@ -23,9 +26,40 @@ function ObjectLinkView({ node, updateAttributes, selected }: ReactNodeViewProps
   const open = useOpen();
   const ref = useRef<HTMLSpanElement>(null);
   const [hover, setHover] = useState(false);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   const timer = useRef<number>(0);
   const gone = !obj || !!obj.deletedAt;
   const titleOf = (oid: string) => displayTitle(objects.find((x) => x.id === oid));
+
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const close = () => setCtxMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', close, true);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [ctxMenu]);
+
+  const objTypeId = obj?.typeId;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || gone) return;
+    const onDragStart = (e: DragEvent) => {
+      e.stopPropagation();
+      e.dataTransfer?.setData('application/x-orbit-object', id);
+      if (objTypeId) e.dataTransfer?.setData(`application/x-orbit-type-${objTypeId.toLowerCase()}`, '1');
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+    };
+    el.addEventListener('dragstart', onDragStart, true);
+    return () => el.removeEventListener('dragstart', onDragStart, true);
+  }, [id, gone, objTypeId]);
 
   const enter = () => {
     window.clearTimeout(timer.current);
@@ -40,6 +74,21 @@ function ObjectLinkView({ node, updateAttributes, selected }: ReactNodeViewProps
     if (gone) return;
     open(objPath(id), e);
   };
+  const onContextMenu = (e: React.MouseEvent) => {
+    if (gone && !editor.isEditable) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setHover(false);
+    setCtxMenu({
+      x: Math.max(8, Math.min(e.clientX, window.innerWidth - 200)),
+      y: Math.max(8, Math.min(e.clientY, window.innerHeight - 140)),
+    });
+  };
+  const removeLink = () => {
+    const pos = typeof getPos === 'function' ? getPos() : undefined;
+    if (typeof pos !== 'number' || !editor.isEditable) return;
+    editor.chain().focus().deleteRange({ from: pos, to: pos + node.nodeSize }).run();
+  };
 
   const icon = obj?.icon || type?.icon || '📄';
   return (
@@ -51,6 +100,8 @@ function ObjectLinkView({ node, updateAttributes, selected }: ReactNodeViewProps
       onMouseEnter={enter}
       onMouseLeave={leave}
       onClick={click}
+      onContextMenu={onContextMenu}
+      draggable={!gone}
       data-drag-handle
     >
       {display === 'card' && !gone ? (
@@ -78,6 +129,62 @@ function ObjectLinkView({ node, updateAttributes, selected }: ReactNodeViewProps
           onLeave={leave}
         />
       )}
+      {ctxMenu &&
+        createPortal(
+          <div
+            className="popover menu cal-ctx-menu"
+            style={{ left: ctxMenu.x, top: ctxMenu.y }}
+            role="menu"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {!gone && (
+              <button
+                type="button"
+                className="menu-item"
+                role="menuitem"
+                onClick={(e) => {
+                  setCtxMenu(null);
+                  open(objPath(id), e);
+                }}
+              >
+                <ExternalLink size={14} /> {tr('Open')}
+              </button>
+            )}
+            {editor.isEditable && (
+              <button
+                type="button"
+                className="menu-item"
+                role="menuitem"
+                onClick={() => {
+                  setCtxMenu(null);
+                  removeLink();
+                }}
+              >
+                <Unlink size={14} /> {tr('Remove link')}
+              </button>
+            )}
+            {!gone && editor.isEditable && !id.startsWith('daily-') && !id.startsWith('ai-log-') && (
+              <button
+                type="button"
+                className="menu-item danger"
+                role="menuitem"
+                onClick={async () => {
+                  setCtxMenu(null);
+                  const ok = await askConfirm({
+                    title: tr('Move this note to Trash? You can restore it from Trash.'),
+                    confirmLabel: tr('Move to Trash'),
+                    danger: true,
+                  });
+                  if (ok) void softDelete(id);
+                }}
+              >
+                <Trash2 size={14} /> {tr('Move to Trash')}
+              </button>
+            )}
+          </div>,
+          document.body,
+        )}
     </NodeViewWrapper>
   );
 }

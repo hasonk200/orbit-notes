@@ -844,6 +844,16 @@ function serializeBlock(node: JSONContent): string {
       const sep = `| ${Array.from({ length: width }, () => '---').join(' | ')} |`;
       return [padRow(rows[0]), sep, ...rows.slice(1).map(padRow)].join('\n');
     }
+    case 'liveSearch': {
+      const tag = String(node.attrs?.query?.tag ?? '').trim();
+      return tag ? `🔍 #${tag}` : '';
+    }
+    case 'calendarBlock': {
+      const q = node.attrs?.query;
+      if (q?.source === 'tag' && q.tag) return `📅 #${q.tag}`;
+      if (q?.source === 'type' && q.type) return `📅 ${q.type}`;
+      return '';
+    }
     default:
       return node.content ? inlineToMarkdown(node.content) : '';
   }

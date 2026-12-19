@@ -4,6 +4,7 @@ import { GripVertical, Plus } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BlockSelection, blocksBetween, isBlockSelection } from './extensions/BlockSelection';
 import { BlockMenu } from './BlockSelectionUI';
+import { useData } from '../store/dataStore';
 
 interface HoveredBlock {
   index: number;
@@ -71,6 +72,18 @@ function selectedTopRun(editor: Editor): { first: number; count: number } | null
   return { first: idxs[0], count: idxs.length };
 }
 
+/** Return the note id when a dragged block holds a single `[[objectLink]]`, so it can be dropped onto a calendar day. */
+function blockObjectId(editor: Editor, fromIdx: number, count: number): string | null {
+  if (count !== 1) return null;
+  const blk = editor.state.doc.child(fromIdx);
+  if (!blk) return null;
+  const ids: string[] = [];
+  blk.descendants((n) => {
+    if (n.type.name === 'objectLink' && n.attrs?.id) ids.push(String(n.attrs.id));
+  });
+  return ids.length === 1 ? ids[0] : null;
+}
+
 export function BlockDragHandle({
   editor,
   containerRef,
@@ -126,6 +139,13 @@ export function BlockDragHandle({
 
     const onDragOver = (e: DragEvent) => {
       if (draggingRef.current === null) return;
+      if (
+        (e.target as HTMLElement | null)?.closest?.('.cal-block .month-cell') &&
+        e.dataTransfer?.types?.includes('application/x-orbit-object')
+      ) {
+        setDropInd(null);
+        return;
+      }
       e.preventDefault();
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
       const kids = getPmChildren();
@@ -148,6 +168,15 @@ export function BlockDragHandle({
 
     const onDrop = (e: DragEvent) => {
       if (draggingRef.current === null) return;
+      if (
+        (e.target as HTMLElement | null)?.closest?.('.cal-block .month-cell') &&
+        e.dataTransfer?.types?.includes('application/x-orbit-object')
+      ) {
+        draggingRef.current = null;
+        setDraggingIdx(null);
+        setDropInd(null);
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       const from = draggingRef.current;
@@ -244,6 +273,12 @@ export function BlockDragHandle({
               setMenuOpen(false);
               e.dataTransfer.effectAllowed = 'move';
               e.dataTransfer.setData('text/orbit-block', String(hovered.index));
+              const oid = blockObjectId(editor, draggingRef.current, dragCountRef.current);
+              if (oid) {
+                e.dataTransfer.setData('application/x-orbit-object', oid);
+                const obj = useData.getState().objects.find((o) => o.id === oid && !o.deletedAt);
+                if (obj?.typeId) e.dataTransfer.setData(`application/x-orbit-type-${obj.typeId.toLowerCase()}`, '1');
+              }
             }}
             onDragEnd={() => {
               draggingRef.current = null;
