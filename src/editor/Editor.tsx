@@ -20,6 +20,7 @@ import { Tag } from './extensions/TagSuggest';
 import { DateRef } from './extensions/DateRef';
 import { Outliner, zoomTo, zoomTrail, type ZoomCrumb } from './extensions/Outliner';
 import { LiveSearch } from './extensions/LiveSearch';
+import { CalendarBlock } from './extensions/CalendarBlock';
 import { onJump, takeJump } from './jump';
 import { editorBlurred, editorFocused } from '../mobile/activeEditor';
 import { registerNoteEditor } from './noteEditors';
@@ -180,6 +181,7 @@ function buildExtensions(getPlaceholder: (heading: boolean) => string, openLinkB
     LooseBoldInput,
     Outliner,
     LiveSearch,
+    CalendarBlock,
     OutlinerListItem,
     Placeholder.configure({
       placeholder: ({ node }) => getPlaceholder(node.type.name === 'heading'),

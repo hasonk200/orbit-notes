@@ -365,7 +365,7 @@ export const zhHant: Record<string, string> = {
   "Nothing yet. Create your first object above.": "這裡還沒有資料，可在上方建立第一個物件。",
   "Today’s note": "今日日記",
   "Today’s date": "今日日期",
-  "Calendar": "行事曆",
+  "Calendar": "日曆",
   "Diary": "日記",
   "Close tab": "關閉分頁",
   "Open pages": "已開啟的頁面",
@@ -1036,6 +1036,15 @@ export const zhHant: Record<string, string> = {
   "Restore and merge": "還原並合併",
   "New linked note": "新增關聯筆記",
   "Create a linked note above, or type [[ in any note to connect it here.": "點上方新增關聯筆記，或在任何筆記輸入 [[ 連結這裡。",
+  "Month view of a type or tag": "用月曆顯示某個類型或標籤",
+  "Calendar: pick a type or tag": "日曆：選一個類型或標籤",
+  "Source": "來源",
+  "Date field": "日期欄位",
+  "Automatic": "自動",
+  "Note date": "筆記日期",
+  "Edit calendar": "編輯日曆",
+  "Nothing on this day.": "這天沒有項目。",
+  "Nothing in this month yet.": "這個月還沒有項目。",
 };
 
 export function resolveLanguage(saved: string | null, preferred: readonly string[]): Language {
