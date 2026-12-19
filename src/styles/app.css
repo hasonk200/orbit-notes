@@ -1712,6 +1712,85 @@ span.olink-card {
   border-radius: 10px;
   display: block;
 }
+.blob-image-frame {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+}
+.blob-image-frame[style] img {
+  width: 100%;
+}
+.blob-image-handle {
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 44px;
+  max-height: 60%;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  cursor: ew-resize;
+  opacity: 0;
+  transition: opacity 0.12s;
+  touch-action: none;
+}
+.blob-image-handle.left {
+  left: 6px;
+}
+.blob-image-handle.right {
+  right: 6px;
+}
+.blob-image-frame:hover .blob-image-handle,
+.blob-image.is-selected .blob-image-handle,
+.blob-image.is-resizing .blob-image-handle {
+  opacity: 1;
+}
+.blob-image-size-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.blob-image-sizes {
+  display: inline-flex;
+  gap: 2px;
+  margin-top: 6px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.blob-image-sizes button {
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  padding: 3px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.blob-image-sizes button:hover {
+  background: var(--surface-2);
+}
+.blob-image-sizes button.active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+@media (hover: none) {
+  .blob-image.is-selected .blob-image-handle {
+    width: 12px;
+  }
+}
 .blob-image-loading {
   padding: 30px;
   border-radius: 10px;
@@ -3279,6 +3358,77 @@ span.olink-card {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+/* ---------- Sidebar: drag object types to reorder ---------- */
+.sb-type-list {
+  position: relative;
+  isolation: isolate;
+}
+.sb-type-group {
+  position: relative;
+  z-index: 1;
+}
+.sb-type-group > .nav-item,
+.sb-type-group .sb-col-item > .nav-item {
+  width: 100%;
+}
+/* A press shouldn't visibly shrink the row just before it turns into a shadow. */
+.sb-type-group > .nav-item:active {
+  transform: none;
+}
+.sb-type-list.is-dragging .sb-type-group {
+  transform: translate3d(0, var(--type-slide, 0px), 0);
+  transition: transform 145ms var(--ease-out);
+}
+.sb-type-list.is-dragging .sb-type-group.is-held {
+  opacity: 0;
+  pointer-events: none;
+}
+.sb-type-list.is-dragging .nav-item:not(.active):hover {
+  background: transparent;
+  color: var(--text-2);
+}
+.sb-type-list.is-dragging .nav-item .nav-icon {
+  transform: none;
+}
+.sb-type-shadow {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 10px;
+  min-width: 0;
+  isolation: isolate;
+  color: color-mix(in srgb, var(--text) 88%, transparent);
+  height: 32px;
+  border-radius: 8px;
+  pointer-events: none;
+  opacity: 0;
+}
+.sb-type-shadow::before {
+  content: '';
+  position: absolute;
+  inset: 0 4px;
+  z-index: -1;
+  border-radius: inherit;
+  filter: blur(1px);
+  /* Only the silhouette is faint/blurred; the floating name stays crisp and readable. */
+  background: linear-gradient(to bottom, transparent,
+    color-mix(in srgb, var(--text-2) 7%, transparent) 20%,
+    color-mix(in srgb, var(--text-2) 18%, transparent) 78%, transparent);
+}
+.sb-type-shadow .nav-icon { opacity: .88; }
+.sb-type-list.is-dragging .sb-type-shadow { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .sb-type-list.is-dragging .sb-type-group { transition: none; }
+}
+body.is-sorting,
+body.is-sorting * {
+  cursor: grabbing !important;
+  user-select: none !important;
 }
 
 /* ---------- Collections UI ---------- */
@@ -9043,6 +9193,15 @@ body.is-marquee-selecting * {
 }
 .cal-editor-label {
   color: var(--muted);
+}
+.cal-editor-hint {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
 }
 .cal-block .month-grid {
   border-left: 0;
