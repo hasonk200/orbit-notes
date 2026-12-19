@@ -160,6 +160,39 @@ test('API isolates Firebase accounts and records recallable, versioned and retry
   await manage(alice.idToken, '/changes/' + noted.id + '/undo', write());
   assert.equal((await api(reader, 'get_note', { note_id: md.note_id })).ai_notes.length, 0);
 
+  // Exact edits: AI notes, task text, table cells, blocks, and what get_note shows
+  const wrong = await api(writer, 'add_ai_note', { ...write(), note_id: md.note_id, text: '12-17 夜班' });
+  const aiNoteId = (await api(reader, 'get_note', { note_id: md.note_id })).ai_notes[0].id;
+  await api(reader, 'update_ai_note', { ...write(), note_id: md.note_id, ai_note_id: aiNoteId, text: 'x' }, 403);
+  await api(writer, 'update_ai_note', { ...write(), note_id: md.note_id, ai_note_id: aiNoteId }, 400);
+  await api(writer, 'update_ai_note', { ...write(), note_id: md.note_id, ai_note_id: 'nope', text: 'x' }, 404);
+  await api(writer, 'update_ai_note', { ...write(), note_id: md.note_id, ai_note_id: aiNoteId, text: '12-18 夜班' });
+  assert.deepEqual((await api(reader, 'get_note', { note_id: md.note_id })).ai_notes.map((n: { text: string }) => n.text), ['12-18 夜班']);
+  const removedNote = await api(writer, 'update_ai_note', { ...write(), note_id: md.note_id, ai_note_id: aiNoteId, delete: true });
+  assert.equal((await api(reader, 'get_note', { note_id: md.note_id })).ai_notes.length, 0);
+  await manage(alice.idToken, '/changes/' + removedNote.id + '/undo', write());
+  assert.equal((await api(reader, 'get_note', { note_id: md.note_id })).ai_notes.length, 1);
+  await manage(alice.idToken, '/changes/' + wrong.id + '/undo', write(), 409);
+
+  const sheet = await api(writer, 'create_note', { ...write(), title: '班表', text: '# 12 月\n| 日 | 單 |\n| --- | --- |\n| 17 | 17 |\n- [ ] 對帳 **銀行**' });
+  let sheetView = await api(reader, 'get_note', { note_id: sheet.note_id });
+  assert.deepEqual(sheetView.blocks.map((b: { kind: string }) => b.kind), ['heading', 'table', 'to-do list']);
+  assert.equal(sheetView.blocks[1].table, 1);
+  await api(writer, 'update_note', { ...write(), note_id: sheet.note_id, version: sheetView.version, replace_text: { from: '17', to: '20' } }, 409);
+  let step = await api(writer, 'update_note', { ...write(), note_id: sheet.note_id, version: sheetView.version, set_table_cell: { table: 1, row: 2, column: 2, text: '20' } });
+  assert.match((await api(reader, 'get_note', { note_id: sheet.note_id })).text, /17 \| 20/);
+  step = await api(writer, 'update_note', { ...write(), note_id: sheet.note_id, version: step.resulting_version, replace_text: { from: '對帳 銀行', to: '對帳 信用卡' } });
+  sheetView = await api(reader, 'get_note', { note_id: sheet.note_id });
+  assert.equal(sheetView.tasks[0].text, '對帳 信用卡');
+  step = await api(writer, 'update_task', { ...write(), note_id: sheet.note_id, version: sheetView.version, task_id: sheetView.tasks[0].id, text: '繳卡費' });
+  sheetView = await api(reader, 'get_note', { note_id: sheet.note_id });
+  assert.equal(sheetView.tasks[0].text, '繳卡費');
+  assert.equal(sheetView.tasks[0].done, false);
+  step = await api(writer, 'update_note', { ...write(), note_id: sheet.note_id, version: sheetView.version, delete_block: { index: 2 } });
+  sheetView = await api(reader, 'get_note', { note_id: sheet.note_id });
+  assert.deepEqual(sheetView.blocks.map((b: { kind: string }) => b.kind), ['heading', 'to-do list']);
+  await api(writer, 'update_note', { ...write(), note_id: sheet.note_id, version: sheetView.version, delete_block: { index: 1, anchor: '12' } }, 400);
+
   await Promise.all(['第一段', '第二段'].map((text) => api(writer, 'append_daily_note', { ...write(), date: '2026-11-22', text })));
   const day = await api(reader, 'get_note', { note_id: 'daily-2026-11-22' });
   assert.match(day.text, /第一段/);
@@ -618,6 +651,7 @@ test('Private notes and routines never reach AI apps, through any tool', { skip:
     ['trash_note', { note_id: 'secret', version: fake }],
     ['restore_note', { note_id: 'secret-trash', version: fake }],
     ['add_ai_note', { note_id: 'secret', text: 'x' }],
+    ['update_ai_note', { note_id: 'secret', ai_note_id: 'x', text: 'x' }],
     ['log_ai_work', { date: '2026-12-04', time: '10:00', title: 'x', done: 'x', notes: ['secret'] }],
     ['create_note', { title: 'x', type_id: 'ai-doc', related_notes: ['secret'] }],
     ['create_note', { title: 'x', type_id: 'meeting', space: 'me', props: { project: 'secret' } }],
