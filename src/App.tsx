@@ -23,6 +23,7 @@ const ConnectPage = lazy(() => import('./views/ConnectPage').then((m) => ({ defa
 const DesktopAuthPage = lazy(() => import('./views/DesktopAuthPage').then((m) => ({ default: m.DesktopAuthPage })));
 import { isMobileNow, useIsMobile } from './mobile/useIsMobile';
 import { MobileNav } from './mobile/MobileNav';
+import { WindowTitleBar } from './components/WindowControls';
 import { KeyboardToolbar } from './mobile/KeyboardToolbar';
 
 /** Desktop tab shortcuts. Web browsers keep Ctrl+T/W/Tab for themselves; the desktop app gets them all. */
@@ -249,6 +250,7 @@ export default function App() {
           </>
         )}
         <main className="panes">
+          {!mobile && <WindowTitleBar />}
           <Pane ctx={mainCtx} />
           {splitCtx && !mobile && <Pane ctx={splitCtx} />}
         </main>

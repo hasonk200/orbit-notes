@@ -396,12 +396,24 @@ h4 {
   display: flex;
   gap: 2px;
 }
-/* Desktop app: the window has no system title bar, so the rightmost pane's top bar carries
-   minimize / maximize / close, flush with the pane's top-right corner (see WindowControls). */
+/* Desktop app: the window has no system title bar. A slim grey strip above the page cards
+   drags the window and holds minimize / maximize / close in the top-right corner (see WindowControls). */
+.panes:has(> .win-titlebar) {
+  position: relative;
+  padding-top: 32px;
+}
+.win-titlebar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 32px;
+  display: flex;
+  justify-content: flex-end;
+}
 .win-controls {
   display: flex;
-  align-self: stretch;
-  margin: 0 -8px 0 6px;
+  height: 100%;
 }
 .win-btn {
   display: grid;
@@ -433,50 +445,6 @@ h4 {
   flex: 1;
   min-height: 0;
   overflow: auto;
-}
-
-/* Desktop app (no system title bar): like a browser, the top bar with the tabs and the window
-   buttons sits on the window background, and only the page below it is a card. */
-.tauri-app .app:not(.is-mobile) .panes {
-  padding-top: 0;
-}
-.tauri-app .app:not(.is-mobile) .pane {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  overflow: visible;
-}
-.tauri-app .app:not(.is-mobile) .pane-top {
-  border-bottom: 0;
-  padding-left: 0;
-}
-.tauri-app .app:not(.is-mobile) .pane-body {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-}
-.tauri-app .app:not(.is-mobile) .tab-item:hover {
-  background: var(--surface-3);
-}
-.tauri-app .app:not(.is-mobile) .tab-item.is-active {
-  background: var(--surface);
-  box-shadow: 0 0 0 1px var(--line);
-}
-.tauri-app .app:not(.is-mobile) .tab-item.is-active .tab-close:hover {
-  background: var(--surface-2);
-}
-.tauri-app .app:not(.is-mobile) .win-controls {
-  /* Out past the panes' right padding too, into the window's top-right corner. */
-  margin-right: -16px;
-}
-.tauri-app .app:not(.is-mobile) .sidebar {
-  padding-top: 0;
-}
-.tauri-app .app:not(.is-mobile) .sb-head {
-  height: 44px;
-  padding-top: 0;
-  padding-bottom: 0;
-  margin-bottom: 8px;
 }
 
 /* ---------- sidebar ---------- */

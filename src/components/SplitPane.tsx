@@ -12,7 +12,7 @@ import { typeLabel } from '../lib/typeLabels';
 import { createObject } from '../db/indexers';
 import { useIsMobile } from '../mobile/useIsMobile';
 import { MobileTopBar, useHeaderSlots } from '../mobile/MobileHeader';
-import { dragRegion, WindowControls } from './WindowControls';
+import { dragRegion } from './WindowControls';
 
 function usePathTitle(path: string): { icon: ReactNode; title: string } {
   const tr = useT();
@@ -179,8 +179,6 @@ function PaneTopBar() {
           </>
         )}
       </div>
-      {/* The desktop window's own buttons sit at the far right of the rightmost pane. */}
-      {(ctx.pane === 'split' || !split) && <WindowControls />}
     </div>
   );
 }
