@@ -3367,26 +3367,31 @@ span.olink-card {
 }
 .sb-type-list.is-dragging .sb-type-group {
   cursor: grabbing;
+  /* The other rows slide apart to open a gap where the dragged one will land. */
+  transition: transform var(--dur) var(--ease-out);
 }
 .sb-type-group.is-dragged {
-  opacity: 0.45;
+  z-index: 2;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow), 0 0 0 1px var(--line);
 }
-.sb-type-group.drop-before::before,
-.sb-type-group.drop-after::after {
-  content: '';
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--accent);
-  pointer-events: none;
+.sb-type-list.is-dragging .sb-type-group.is-dragged:not(.is-settling) {
+  /* Follows the pointer with no lag. */
+  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
-.sb-type-group.drop-before::before {
-  top: -1px;
+.sb-type-group.is-dragged.is-settling {
+  transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
+  box-shadow: none;
 }
-.sb-type-group.drop-after::after {
-  bottom: -1px;
+:root[data-theme='dark'] .sb-type-group.is-dragged {
+  background: var(--surface-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sb-type-list.is-dragging .sb-type-group,
+  .sb-type-group.is-dragged.is-settling {
+    transition: none;
+  }
 }
 body.is-sorting,
 body.is-sorting * {

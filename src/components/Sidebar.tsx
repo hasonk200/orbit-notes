@@ -1,5 +1,6 @@
 import { typeLabel } from '../lib/typeLabels';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { CircleCheck, Compass, Hash, Moon, Network, PanelLeft, Plus, Repeat, Search, Settings, SquareCheckBig, Sun, Monitor, Trash } from 'lucide-react';
 import { displayTitle, useData, useObjMap, useSpaceRoutines, useSpaceTasks, useSpaceTypes } from '../store/dataStore';
 import { useT, useUI } from '../store/uiStore';
@@ -26,55 +27,108 @@ function NavItem({ icon, label, path, active, badge, onClick }: { icon: React.Re
   );
 }
 
+type TypeDrag = {
+  id: string;
+  /** Pointer offset from where the drag started. */
+  dy: number;
+  /** Index the dragged type would land at, in the list without it. */
+  to: number;
+  from: number;
+  /** Height of the dragged row, which the other rows slide by to make room. */
+  h: number;
+  /** Let go: the row glides into its slot before the new order is saved. */
+  settling?: boolean;
+};
+
 /**
- * Drag object types up and down to change their order. Pointer events rather than HTML drag and
- * drop, so it also works in the desktop app's webview. A press that does not move stays a click.
+ * Drag object types up and down to change their order. The row follows the pointer and the other
+ * rows slide apart to open a gap where it will land. Pointer events rather than HTML drag and drop,
+ * so it also works in the desktop app's webview. A press that does not move stays a click.
  */
 function useTypeReorder(visibleIds: string[], allIds: string[]) {
   const listRef = useRef<HTMLDivElement>(null);
-  const [drag, setDrag] = useState<{ id: string; to: number } | null>(null);
+  const [drag, setDrag] = useState<TypeDrag | null>(null);
+  // The order just dropped, shown until the saved order comes back from the database.
+  const [pending, setPending] = useState<string[] | null>(null);
   const suppressClick = useRef(false);
 
-  const targetIndex = (y: number) => {
-    const rows = [...(listRef.current?.querySelectorAll<HTMLElement>(':scope > .sb-type-group') ?? [])];
-    let to = rows.length;
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i].getBoundingClientRect();
-      if (y < r.top + Math.min(r.height, 34) / 2) {
-        to = i;
-        break;
-      }
+  useEffect(() => {
+    if (!pending) return;
+    if (pending.length !== visibleIds.length || pending.every((id, i) => id === visibleIds[i])) {
+      setPending(null);
+      return;
     }
-    return to;
-  };
+    // If the save never shows up, fall back to the stored order rather than block dragging.
+    const t = window.setTimeout(() => setPending(null), 2000);
+    return () => window.clearTimeout(t);
+  }, [pending, visibleIds]);
 
   const onPointerDown = (e: React.PointerEvent, id: string) => {
-    if (e.button !== 0 || e.pointerType === 'touch') return;
+    // Wait for the last drop to land and save before starting another.
+    if (e.button !== 0 || e.pointerType === 'touch' || drag || pending) return;
     const startY = e.clientY;
     const target = e.currentTarget as HTMLElement;
-    let active = false;
-    let to = -1;
+    const from = visibleIds.indexOf(id);
+    let rects: { top: number; mid: number; height: number }[] = [];
+    let h = 0;
+    let state: TypeDrag | null = null;
     const move = (ev: PointerEvent) => {
-      if (!active) {
+      if (!state) {
         if (Math.abs(ev.clientY - startY) < 6) return;
-        active = true;
         target.setPointerCapture(ev.pointerId);
         document.body.classList.add('is-sorting');
+        const rows = [...(listRef.current?.querySelectorAll<HTMLElement>(':scope > .sb-type-group') ?? [])];
+        rects = rows.map((r) => {
+          const b = r.getBoundingClientRect();
+          return { top: b.top, mid: b.top + Math.min(b.height, 34) / 2, height: b.height };
+        });
+        h = rows[from]?.getBoundingClientRect().height ?? 0;
       }
-      to = targetIndex(ev.clientY);
-      setDrag({ id, to });
+      const dy = ev.clientY - startY;
+      // Where the top of the dragged row is now, compared with the other rows' first lines.
+      const probe = (rects[from]?.top ?? 0) + dy + Math.min(h, 34) / 2;
+      let to = 0;
+      rects.forEach((r, i) => {
+        if (i !== from && probe > r.mid) to++;
+      });
+      state = { id, dy, to, from, h };
+      setDrag(state);
     };
     const end = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', end);
       window.removeEventListener('pointercancel', end);
       document.body.classList.remove('is-sorting');
-      setDrag(null);
-      if (!active) return;
+      if (!state) {
+        setDrag(null);
+        return;
+      }
       suppressClick.current = true;
       window.setTimeout(() => (suppressClick.current = false), 0);
-      const next = reorderVisible(allIds, visibleIds, id, to);
-      if (next.some((x, i) => x !== allIds[i])) void reorderTypes(next);
+      const { to } = state;
+      // Glide into the gap, then swap in the new order.
+      const landDy =
+        to < from
+          ? rects[to].top - rects[from].top
+          : to > from
+            ? rects[to].top + rects[to].height - h - rects[from].top
+            : 0;
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      setDrag({ ...state, dy: landDy, settling: true });
+      window.setTimeout(() => {
+        // reorderVisible takes the slot to insert before, counted in the list with the row still in it.
+        const before = to > from ? to + 1 : to;
+        // Swap in the new order with no animation, or the rows would slide back from their old offsets.
+        const rows = [...(listRef.current?.querySelectorAll<HTMLElement>(':scope > .sb-type-group') ?? [])];
+        rows.forEach((r) => (r.style.transition = 'none'));
+        flushSync(() => {
+          if (to !== from) setPending(reorderVisible(visibleIds, visibleIds, id, before));
+          setDrag(null);
+        });
+        void listRef.current?.offsetHeight;
+        requestAnimationFrame(() => rows.forEach((r) => (r.style.transition = '')));
+        if (to !== from) void reorderTypes(reorderVisible(allIds, visibleIds, id, before));
+      }, reduce ? 0 : 180);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', end);
@@ -87,7 +141,16 @@ function useTypeReorder(visibleIds: string[], allIds: string[]) {
     e.stopPropagation();
   };
 
-  return { listRef, drag, onPointerDown, onClickCapture };
+  /** Inline style for row `i`: the dragged row follows the pointer, the rows it passed slide by its height. */
+  const rowStyle = (i: number): React.CSSProperties | undefined => {
+    if (!drag) return undefined;
+    if (i === drag.from) return { transform: `translateY(${drag.dy}px)` };
+    if (drag.from < i && i <= drag.to) return { transform: `translateY(${-drag.h}px)` };
+    if (drag.to <= i && i < drag.from) return { transform: `translateY(${drag.h}px)` };
+    return { transform: 'translateY(0)' };
+  };
+
+  return { listRef, drag, pending, rowStyle, onPointerDown, onClickCapture };
 }
 
 export function Sidebar() {
@@ -111,6 +174,13 @@ export function Sidebar() {
     useMemo(() => spaceTypes.map((t) => t.id), [spaceTypes]),
     useMemo(() => types.map((t) => t.id), [types]),
   );
+
+  // Right after a drop, show the new order until the database hands it back.
+  const shownTypes = useMemo(() => {
+    const order = sorter.pending;
+    if (!order) return spaceTypes;
+    return [...spaceTypes].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  }, [spaceTypes, sorter.pending]);
 
   const counts = useMemo(() => {
     const c = new Map<string, number>();
@@ -223,13 +293,14 @@ export function Sidebar() {
           </button>
         </div>
         <div ref={sorter.listRef} className={`sb-type-list${sorter.drag ? ' is-dragging' : ''}`} onClickCapture={sorter.onClickCapture}>
-        {spaceTypes.map((t, i) => {
+        {shownTypes.map((t, i) => {
           const cols = space === 'me' ? collections.filter((c) => c.typeId === t.id) : [];
-          const dropClass = sorter.drag && sorter.drag.to === i ? ' drop-before' : sorter.drag && i === spaceTypes.length - 1 && sorter.drag.to === spaceTypes.length ? ' drop-after' : '';
+          const dragged = sorter.drag?.id === t.id;
           return (
             <div
               key={t.id}
-              className={`sb-type-group${sorter.drag?.id === t.id ? ' is-dragged' : ''}${dropClass}`}
+              className={`sb-type-group${dragged ? ' is-dragged' : ''}${dragged && sorter.drag?.settling ? ' is-settling' : ''}`}
+              style={sorter.rowStyle(i)}
               title={tr('Drag to reorder')}
               onPointerDown={(e) => sorter.onPointerDown(e, t.id)}
             >
