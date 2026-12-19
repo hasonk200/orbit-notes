@@ -3362,31 +3362,29 @@ span.olink-card {
 }
 
 /* ---------- Sidebar: drag object types to reorder ---------- */
+.sb-type-list {
+  position: relative;
+  isolation: isolate;
+}
 .sb-type-group {
   position: relative;
 }
+.sb-type-group > .nav-item,
+.sb-type-group .sb-col-item > .nav-item {
+  width: 100%;
+}
 .sb-type-list.is-dragging .sb-type-group {
-  cursor: grabbing;
+  transition: transform 150ms cubic-bezier(.2, .75, .25, 1);
 }
-.sb-type-group.is-dragged {
-  opacity: 0.45;
+.sb-type-list.is-dragging .sb-type-group.is-dragged {
+  z-index: 1;
+  transition: none; /* the held row tracks the pointer, without easing behind it */
+  background: var(--surface);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
 }
-.sb-type-group.drop-before::before,
-.sb-type-group.drop-after::after {
-  content: '';
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--accent);
-  pointer-events: none;
-}
-.sb-type-group.drop-before::before {
-  top: -1px;
-}
-.sb-type-group.drop-after::after {
-  bottom: -1px;
+@media (prefers-reduced-motion: reduce) {
+  .sb-type-list.is-dragging .sb-type-group { transition: none; }
 }
 body.is-sorting,
 body.is-sorting * {

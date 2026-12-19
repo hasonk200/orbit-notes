@@ -1,11 +1,12 @@
 import { typeLabel } from '../lib/typeLabels';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef } from 'react';
 import { CircleCheck, Compass, Hash, Moon, Network, PanelLeft, Plus, Repeat, Search, Settings, SquareCheckBig, Sun, Monitor, Trash } from 'lucide-react';
 import { displayTitle, useData, useObjMap, useSpaceRoutines, useSpaceTasks, useSpaceTypes } from '../store/dataStore';
 import { useT, useUI } from '../store/uiStore';
 import { objPath, useOpen, usePane } from '../store/pane';
 import { getOrCreateDayNote, reorderTypes } from '../db/indexers';
-import { reorderVisible } from '../lib/reorder';
+import { useTypeReorder } from './useTypeReorder';
+import { showToast } from './Toast';
 import { todayDate, todayISO } from '../lib/dates';
 import { spaceOf } from '../lib/spaces';
 import { classifyTaskKind } from '../lib/tasks';
@@ -26,70 +27,6 @@ function NavItem({ icon, label, path, active, badge, onClick }: { icon: React.Re
   );
 }
 
-/**
- * Drag object types up and down to change their order. Pointer events rather than HTML drag and
- * drop, so it also works in the desktop app's webview. A press that does not move stays a click.
- */
-function useTypeReorder(visibleIds: string[], allIds: string[]) {
-  const listRef = useRef<HTMLDivElement>(null);
-  const [drag, setDrag] = useState<{ id: string; to: number } | null>(null);
-  const suppressClick = useRef(false);
-
-  const targetIndex = (y: number) => {
-    const rows = [...(listRef.current?.querySelectorAll<HTMLElement>(':scope > .sb-type-group') ?? [])];
-    let to = rows.length;
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i].getBoundingClientRect();
-      if (y < r.top + Math.min(r.height, 34) / 2) {
-        to = i;
-        break;
-      }
-    }
-    return to;
-  };
-
-  const onPointerDown = (e: React.PointerEvent, id: string) => {
-    if (e.button !== 0 || e.pointerType === 'touch') return;
-    const startY = e.clientY;
-    const target = e.currentTarget as HTMLElement;
-    let active = false;
-    let to = -1;
-    const move = (ev: PointerEvent) => {
-      if (!active) {
-        if (Math.abs(ev.clientY - startY) < 6) return;
-        active = true;
-        target.setPointerCapture(ev.pointerId);
-        document.body.classList.add('is-sorting');
-      }
-      to = targetIndex(ev.clientY);
-      setDrag({ id, to });
-    };
-    const end = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', end);
-      window.removeEventListener('pointercancel', end);
-      document.body.classList.remove('is-sorting');
-      setDrag(null);
-      if (!active) return;
-      suppressClick.current = true;
-      window.setTimeout(() => (suppressClick.current = false), 0);
-      const next = reorderVisible(allIds, visibleIds, id, to);
-      if (next.some((x, i) => x !== allIds[i])) void reorderTypes(next);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', end);
-    window.addEventListener('pointercancel', end);
-  };
-
-  const onClickCapture = (e: React.MouseEvent) => {
-    if (!suppressClick.current) return;
-    e.preventDefault();
-    e.stopPropagation();
-  };
-
-  return { listRef, drag, onPointerDown, onClickCapture };
-}
-
 export function Sidebar() {
   const tr = useT();
   const { path } = usePane();
@@ -107,10 +44,13 @@ export function Sidebar() {
   const { toggleSidebar, setPalette, theme, setTheme, setTypeEditor, newMenuOpen, setNewMenu } = useUI();
   const open = useOpen();
   const newBtn = useRef<HTMLButtonElement>(null);
-  const sorter = useTypeReorder(
-    useMemo(() => spaceTypes.map((t) => t.id), [spaceTypes]),
-    useMemo(() => types.map((t) => t.id), [types]),
-  );
+  const visibleById = useMemo(() => new Map(spaceTypes.map((t) => [t.id, t])), [spaceTypes]);
+  const allIds = useMemo(() => types.map((t) => t.id), [types]);
+  // Space membership controls visibility; the saved order controls sidebar positions in either space.
+  const visibleIds = useMemo(() => allIds.filter((id) => visibleById.has(id)), [allIds, visibleById]);
+  const sorter = useTypeReorder(visibleIds, allIds, reorderTypes, () => {
+    showToast({ message: tr('Couldn’t save your edits. Try again before leaving.') });
+  });
 
   const counts = useMemo(() => {
     const c = new Map<string, number>();
@@ -222,14 +162,16 @@ export function Sidebar() {
             <Plus size={14} />
           </button>
         </div>
-        <div ref={sorter.listRef} className={`sb-type-list${sorter.drag ? ' is-dragging' : ''}`} onClickCapture={sorter.onClickCapture}>
-        {spaceTypes.map((t, i) => {
-          const cols = space === 'me' ? collections.filter((c) => c.typeId === t.id) : [];
-          const dropClass = sorter.drag && sorter.drag.to === i ? ' drop-before' : sorter.drag && i === spaceTypes.length - 1 && sorter.drag.to === spaceTypes.length ? ' drop-after' : '';
+        <div ref={sorter.listRef} className={`sb-type-list${sorter.motion ? ' is-dragging' : ''}`} onClickCapture={sorter.onClickCapture}>
+        {sorter.order.map((id, i) => {
+          const t = visibleById.get(id)!;
+          const cols = space === 'me' ? collections.filter((c) => c.typeId === id) : [];
           return (
             <div
               key={t.id}
-              className={`sb-type-group${sorter.drag?.id === t.id ? ' is-dragged' : ''}${dropClass}`}
+              data-type-id={t.id}
+              className={`sb-type-group${sorter.motion?.id === id ? ' is-dragged' : ''}`}
+              style={sorter.motion ? { transform: `translateY(${sorter.motion.offsets[i]}px)` } : undefined}
               title={tr('Drag to reorder')}
               onPointerDown={(e) => sorter.onPointerDown(e, t.id)}
             >
