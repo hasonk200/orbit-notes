@@ -10,7 +10,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 
-const { calendarEntries, dateFieldChoices } = await vite.ssrLoadModule('/src/lib/calendarBlock.ts');
+const { calendarEntries, canDragCalendarEntry, dateFieldChoices, patchItemFieldInDoc, writableDateField } = await vite.ssrLoadModule('/src/lib/calendarBlock.ts');
 const { collectTaggedItems } = await vite.ssrLoadModule('/src/lib/supertags.ts');
 const { renameTagInDoc } = await vite.ssrLoadModule('/src/lib/content.ts');
 const { blocksToMarkdown } = await vite.ssrLoadModule('/src/lib/markdown.ts');
@@ -224,4 +224,36 @@ test('blocksToMarkdown keeps a readable line for calendarBlock', () => {
     ]),
     '📅 #支出\n📅 project',
   );
+});
+
+test('writableDateField, canDragCalendarEntry, and patchItemFieldInDoc support Notion drag-reschedule', () => {
+  assert.equal(writableDateField({ source: 'type', type: 'project', field: 'due' }, projectType), 'due');
+  assert.equal(writableDateField({ source: 'type', type: 'project', field: '' }, projectType), 'due');
+  assert.equal(writableDateField({ source: 'type', type: 'project', field: 'note' }, projectType), null);
+  assert.equal(writableDateField({ source: 'type', type: 'daily', field: '' }, dailyType), null);
+
+  assert.equal(
+    canDragCalendarEntry({ key: 'o:p1', date: '2026-12-18', label: 'Alpha', objectId: 'p1', fieldKey: 'due', isItem: true, done: null }, { source: 'type', type: 'project', field: 'due' }, projectType),
+    true,
+  );
+  assert.equal(
+    canDragCalendarEntry({ key: 't:n1:0.0', date: '2026-12-18', label: 'Para', objectId: 'n1', path: [0], isItem: false, done: null }, { source: 'tag', tag: '支出', field: '' }, expenseType),
+    false,
+  );
+
+  const doc = {
+    type: 'doc',
+    content: [
+      {
+        type: 'taskList',
+        content: [
+          { type: 'taskItem', attrs: { checked: false, fields: { expense: { amount: 50, paidAt: '2026-12-14' } } }, content: [para({ type: 'text', text: 'Lunch' })] },
+        ],
+      },
+    ],
+  };
+  const moved = patchItemFieldInDoc(doc, [0, 0], 'expense', 'paidAt', '2026-12-20');
+  assert.equal(moved.content[0].content[0].attrs.fields.expense.paidAt, '2026-12-20');
+  assert.equal(moved.content[0].content[0].attrs.fields.expense.amount, 50);
+  assert.equal(patchItemFieldInDoc(doc, [9, 0], 'expense', 'paidAt', '2026-12-20'), null);
 });

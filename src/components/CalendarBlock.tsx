@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { addDays, addMonths, endOfMonth, endOfWeek, format, isSameMonth, startOfMonth, startOfWeek } from 'date-fns';
-import { CalendarDays, ChevronLeft, ChevronRight, Pencil, X } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Pencil, Plus, X } from 'lucide-react';
 import type { ObjType, PropertyDef } from '../db/schema';
+import { createObject, saveObject, setProp } from '../db/indexers';
 import { requestJump } from '../editor/jump';
-import { calendarEntries, dateFieldChoices, type CalendarEntry, type CalendarQuery } from '../lib/calendarBlock';
+import { calendarEntries, canDragCalendarEntry, dateFieldChoices, patchItemFieldInDoc, writableDateField, type CalendarEntry, type CalendarQuery } from '../lib/calendarBlock';
 import { dailyTitle, dateLabel, fromISODate, logicalDay, toISODate, todayISO } from '../lib/dates';
 import { isChinese } from '../lib/i18n';
+import { includesText } from '../lib/search';
+import { AI_LOG_TYPE } from '../lib/spaces';
 import { normalizeTagName, supertagFor } from '../lib/supertags';
 import { propertyLabel, typeLabel } from '../lib/typeLabels';
 import { displayTitle, useActiveObjects, useData } from '../store/dataStore';
@@ -13,6 +16,7 @@ import { objPath, useOpen } from '../store/pane';
 import { useT, useUI } from '../store/uiStore';
 import { useTaggedItems } from './LiveSearchTable';
 import { MenuSelect } from './MenuSelect';
+import { Popover } from './Popover';
 
 function TagInput({ value, onCommit, placeholder, list }: { value: string; onCommit: (v: string) => void; placeholder: string; list: string }) {
   const [v, setV] = useState(value);
@@ -162,6 +166,11 @@ export function CalendarBlockView({
   const [editing, setEditing] = useState(startEditing);
   const [month, setMonth] = useState(() => startOfMonth(fromISODate(todayISO())));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [dragEntry, setDragEntry] = useState<CalendarEntry | null>(null);
+  const [dropDay, setDropDay] = useState<string | null>(null);
+  const [pickingExisting, setPickingExisting] = useState(false);
+  const [pickQuery, setPickQuery] = useState('');
+  const addExistingBtn = useRef<HTMLButtonElement>(null);
 
   const nonAiTypes = useMemo(() => allTypes.filter((t) => t.space !== 'ai'), [allTypes]);
   const tag = normalizeTagName(q.tag ?? '');
@@ -170,6 +179,10 @@ export function CalendarBlockView({
   const allTags = useMemo(() => [...new Set(items.flatMap((i) => i.tags))].sort(), [items]);
 
   const configured = q.source === 'type' ? Boolean(activeType) : Boolean(tag);
+  const writableField = useMemo(() => writableDateField(q, activeType), [q, activeType]);
+  const canQuickCreate = Boolean(
+    editable && configured && writableField && q.source === 'type' && activeType && activeType.id !== 'daily' && activeType.id !== AI_LOG_TYPE,
+  );
 
   const entriesByDate = useMemo(
     () =>
@@ -213,9 +226,40 @@ export function CalendarBlockView({
   const stepMonth = (dir: number) => {
     setMonth((m) => startOfMonth(addMonths(m, dir)));
     setSelectedDay(null);
+    setPickingExisting(false);
+  };
+
+  const createOnDay = async (iso: string, e: React.MouseEvent) => {
+    if (!canQuickCreate || !activeType || !writableField) return;
+    const obj = await createObject(activeType.id, { props: { [writableField]: iso } });
+    open(`${objPath(obj.id)}?new=1`, e);
+  };
+
+  const moveEntryToDay = async (entry: CalendarEntry, targetIso: string) => {
+    if (!editable || entry.date === targetIso) return;
+    const key = entry.fieldKey ?? writableField;
+    if (!key) return;
+    if (q.source === 'type') {
+      await setProp(entry.objectId, key, targetIso);
+      return;
+    }
+    if (q.source === 'tag' && activeType && entry.path) {
+      await saveObject(entry.objectId, (cur) => ({
+        content: patchItemFieldInDoc(cur.content, entry.path!, activeType.id, key, targetIso) ?? cur.content,
+      }));
+    }
   };
 
   const selectedEntries = selectedDay ? (entriesByDate.get(selectedDay) ?? []) : [];
+  const existingCandidates = useMemo(() => {
+    if (!canQuickCreate || !activeType || !selectedDay) return [];
+    const onDay = new Set(selectedEntries.map((e) => e.objectId));
+    return objects
+      .filter((o) => !o.deletedAt && o.typeId === activeType.id && !onDay.has(o.id))
+      .filter((o) => includesText(displayTitle(o, tr), pickQuery))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 12);
+  }, [canQuickCreate, activeType, selectedDay, selectedEntries, objects, pickQuery, tr]);
 
   return (
     <div className="cal-block">
@@ -285,41 +329,95 @@ export function CalendarBlockView({
               const iso = toISODate(d);
               const list = entriesByDate.get(iso) ?? [];
               const activeDay = selectedDay === iso;
+              const isDropTarget = dropDay === iso;
               return (
                 <div
                   key={iso}
-                  className={`month-cell${isSameMonth(d, month) ? '' : ' other'}${iso === today ? ' today' : ''}${activeDay ? ' cal-day-active' : ''}`}
-                  onClick={() => setSelectedDay((prev) => (prev === iso ? null : iso))}
+                  className={`month-cell${isSameMonth(d, month) ? '' : ' other'}${iso === today ? ' today' : ''}${activeDay ? ' cal-day-active' : ''}${isDropTarget ? ' cal-drop-target' : ''}`}
+                  onClick={() => {
+                    setPickingExisting(false);
+                    setSelectedDay((prev) => (prev === iso ? null : iso));
+                  }}
+                  onDragOver={(e) => {
+                    if (!dragEntry || !editable || !writableField) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dropDay !== iso) setDropDay(iso);
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropDay((cur) => (cur === iso ? null : cur));
+                  }}
+                  onDrop={(e) => {
+                    if (!dragEntry || !editable || !writableField) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDropDay(null);
+                    const moved = dragEntry;
+                    setDragEntry(null);
+                    void moveEntryToDay(moved, iso);
+                  }}
                 >
-                  <button
-                    type="button"
-                    className="month-cell-head"
-                    aria-label={dailyTitle(iso, tr)}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedDay((prev) => (prev === iso ? null : iso));
-                    }}
-                  >
-                    <span className="month-num">{d.getDate()}</span>
-                  </button>
-                  {list.slice(0, 3).map((it) => (
+                  <div className="month-cell-head">
                     <button
-                      key={it.key}
                       type="button"
-                      className={`month-item${it.done ? ' done' : ''}`}
-                      style={{ ['--type-color' as any]: it.color }}
-                      title={it.label}
+                      className="month-num"
+                      aria-label={dailyTitle(iso, tr)}
                       onClick={(e) => {
                         e.stopPropagation();
-                        openEntry(it, e);
+                        setPickingExisting(false);
+                        setSelectedDay((prev) => (prev === iso ? null : iso));
                       }}
                     >
-                      <span className={it.icon ? 'cal-icon' : 'cal-icon cal-dot'} aria-hidden={!it.icon}>
-                        {it.icon || '•'}
-                      </span>{' '}
-                      <span className="cal-label">{it.label}</span>
+                      {d.getDate()}
                     </button>
-                  ))}
+                    {canQuickCreate && activeType && (
+                      <button
+                        type="button"
+                        className="cal-cell-add"
+                        title={tr('New {type}', { type: typeLabel(activeType, tr) })}
+                        aria-label={tr('New {type}', { type: typeLabel(activeType, tr) })}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void createOnDay(iso, e);
+                        }}
+                      >
+                        <Plus size={12} />
+                      </button>
+                    )}
+                  </div>
+                  {list.slice(0, 3).map((it) => {
+                    const draggable = editable && canDragCalendarEntry(it, q, activeType);
+                    return (
+                      <button
+                        key={it.key}
+                        type="button"
+                        className={`month-item${it.done ? ' done' : ''}${dragEntry?.key === it.key ? ' is-dragging' : ''}`}
+                        style={{ ['--type-color' as any]: it.color }}
+                        title={it.label}
+                        draggable={draggable}
+                        onDragStart={(e) => {
+                          if (!draggable) return;
+                          e.stopPropagation();
+                          setDragEntry(it);
+                          e.dataTransfer.effectAllowed = 'move';
+                          e.dataTransfer.setData('text/plain', it.objectId);
+                        }}
+                        onDragEnd={() => {
+                          setDragEntry(null);
+                          setDropDay(null);
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEntry(it, e);
+                        }}
+                      >
+                        <span className={it.icon ? 'cal-icon' : 'cal-icon cal-dot'} aria-hidden={!it.icon}>
+                          {it.icon || '•'}
+                        </span>{' '}
+                        <span className="cal-label">{it.label}</span>
+                      </button>
+                    );
+                  })}
                   {list.length > 3 && <div className="month-more">{tr('+{count} more', { count: list.length - 3 })}</div>}
                 </div>
               );
@@ -355,6 +453,49 @@ export function CalendarBlockView({
                 </div>
               ) : (
                 <p className="muted small cal-day-empty">{tr('Nothing on this day.')}</p>
+              )}
+              {canQuickCreate && activeType && writableField && (
+                <div className="cal-day-actions">
+                  <button type="button" className="btn small" onClick={(e) => void createOnDay(selectedDay, e)}>
+                    <Plus size={13} /> {tr('New {type}', { type: typeLabel(activeType, tr) })}
+                  </button>
+                  <button
+                    type="button"
+                    ref={addExistingBtn}
+                    className="btn-ghost small"
+                    onClick={() => {
+                      setPickQuery('');
+                      setPickingExisting((v) => !v);
+                    }}
+                  >
+                    {tr('Add existing')}
+                  </button>
+                  {pickingExisting && (
+                    <Popover anchor={addExistingBtn.current} onClose={() => setPickingExisting(false)} className="rel-picker">
+                      <input
+                        autoFocus
+                        placeholder={tr('Search {type}…', { type: typeLabel(activeType, tr, 'objects') })}
+                        value={pickQuery}
+                        onChange={(e) => setPickQuery(e.target.value)}
+                      />
+                      <div className="rel-options">
+                        {existingCandidates.map((o) => (
+                          <button
+                            key={o.id}
+                            type="button"
+                            onClick={() => {
+                              void setProp(o.id, writableField, selectedDay);
+                              setPickingExisting(false);
+                            }}
+                          >
+                            {o.icon || activeType.icon} {displayTitle(o, tr)}
+                          </button>
+                        ))}
+                        {existingCandidates.length === 0 && <div className="muted small pad">{tr('Nothing else to add.')}</div>}
+                      </div>
+                    </Popover>
+                  )}
+                </div>
               )}
             </div>
           )}

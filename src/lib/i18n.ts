@@ -1045,6 +1045,8 @@ export const zhHant: Record<string, string> = {
   "Edit calendar": "編輯日曆",
   "Nothing on this day.": "這天沒有項目。",
   "Nothing in this month yet.": "這個月還沒有項目。",
+  "Add existing": "加入現有筆記",
+  "Nothing else to add.": "沒有其他可加入的項目。",
 };
 
 export function resolveLanguage(saved: string | null, preferred: readonly string[]): Language {

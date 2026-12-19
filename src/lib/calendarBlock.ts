@@ -1,5 +1,5 @@
-import type { Obj, ObjType, PropertyDef } from '../db/schema';
-import { normalizeTagName, supertagFor, type TaggedItem } from './supertags';
+import type { JSONContent, Obj, ObjType, PropertyDef } from '../db/schema';
+import { normalizeTagName, supertagFor, type ItemFields, type TaggedItem } from './supertags';
 
 export interface CalendarQuery {
   source: 'type' | 'tag';
@@ -16,6 +16,8 @@ export interface CalendarEntry {
   color?: string;        // type color, for --type-color
   objectId: string;
   path?: number[];       // only for tagged items, used by requestJump
+  fieldKey?: string;     // date property key backing this entry when editable
+  isItem?: boolean;      // true for type notes and list/task items (paragraphs have no fields)
   done: boolean | null;  // only for tasks/to-dos
 }
 
@@ -34,11 +36,11 @@ export function dateFieldChoices(type?: ObjType): PropertyDef[] {
   return (type?.properties ?? []).filter((p) => p.kind === 'date');
 }
 
-function firstDateProp(props: Record<string, unknown> | undefined, dateFields: readonly PropertyDef[]): string | null {
+function firstDateProp(props: Record<string, unknown> | undefined, dateFields: readonly PropertyDef[]): { key: string; date: string } | null {
   if (!props) return null;
   for (const def of dateFields) {
     const d = parseCalendarDate(props[def.key]);
-    if (d) return d;
+    if (d) return { key: def.key, date: d };
   }
   return null;
 }
@@ -48,10 +50,21 @@ function resolveTypeDate(
   field: string,
   dateFields: readonly PropertyDef[],
   createdDay: (o: Obj) => string,
-): string | null {
-  if (field === 'note') return parseCalendarDate(obj.dailyDate) ?? parseCalendarDate(createdDay(obj));
-  if (field) return parseCalendarDate(obj.props?.[field]);
-  return parseCalendarDate(obj.dailyDate) ?? firstDateProp(obj.props, dateFields) ?? parseCalendarDate(createdDay(obj));
+): { date: string; fieldKey?: string } | null {
+  if (field === 'note') {
+    const date = parseCalendarDate(obj.dailyDate) ?? parseCalendarDate(createdDay(obj));
+    return date ? { date } : null;
+  }
+  if (field) {
+    const date = parseCalendarDate(obj.props?.[field]);
+    return date ? { date, fieldKey: field } : null;
+  }
+  const daily = parseCalendarDate(obj.dailyDate);
+  if (daily) return { date: daily };
+  const prop = firstDateProp(obj.props, dateFields);
+  if (prop) return { date: prop.date, fieldKey: prop.key };
+  const created = parseCalendarDate(createdDay(obj));
+  return created ? { date: created } : null;
 }
 
 function resolveTagDate(
@@ -61,11 +74,59 @@ function resolveTagDate(
   field: string,
   dateFields: readonly PropertyDef[],
   createdDay: (o: Obj) => string,
-): string | null {
-  if (field === 'note') return parseCalendarDate(src.dailyDate) ?? parseCalendarDate(createdDay(src));
-  if (field) return type ? parseCalendarDate(item.fields[type.id]?.[field]) : null;
+): { date: string; fieldKey?: string } | null {
+  if (field === 'note') {
+    const date = parseCalendarDate(src.dailyDate) ?? parseCalendarDate(createdDay(src));
+    return date ? { date } : null;
+  }
+  if (field) {
+    if (!type) return null;
+    const date = parseCalendarDate(item.fields[type.id]?.[field]);
+    return date ? { date, fieldKey: field } : null;
+  }
   const supertagDate = type ? firstDateProp(item.fields[type.id], dateFields) : null;
-  return supertagDate ?? parseCalendarDate(src.dailyDate);
+  if (supertagDate) return { date: supertagDate.date, fieldKey: supertagDate.key };
+  const daily = parseCalendarDate(src.dailyDate);
+  return daily ? { date: daily } : null;
+}
+
+/** Which date property key new or dragged items should write to, or null when the source has no writable date field. */
+export function writableDateField(query: CalendarQuery, type?: ObjType): string | null {
+  if (!type) return null;
+  const field = query.field ?? '';
+  if (field === 'note') return null;
+  const dateFields = dateFieldChoices(type);
+  if (field) return dateFields.some((p) => p.key === field) ? field : null;
+  return dateFields[0]?.key ?? null;
+}
+
+/** Whether dragging this entry onto another day can update its date field. */
+export function canDragCalendarEntry(entry: CalendarEntry, query: CalendarQuery, type?: ObjType): boolean {
+  if (!writableDateField(query, type)) return false;
+  if (query.source === 'tag') return Boolean(entry.isItem && entry.path);
+  return Boolean(entry.fieldKey || !entry.objectId.startsWith('daily-'));
+}
+
+/** Return a copy of `doc` with `fields[typeId][fieldKey]` updated on the list/task item at `path`. */
+export function patchItemFieldInDoc(
+  doc: JSONContent | undefined,
+  path: readonly number[],
+  typeId: string,
+  fieldKey: string,
+  value: string,
+): JSONContent | null {
+  if (!doc || !path.length) return null;
+  const copy: JSONContent = JSON.parse(JSON.stringify(doc));
+  let node: JSONContent | undefined = copy;
+  for (const idx of path) {
+    node = node?.content?.[idx];
+    if (!node) return null;
+  }
+  if (node.type !== 'listItem' && node.type !== 'taskItem') return null;
+  const fields: ItemFields = { ...((node.attrs?.fields as ItemFields | null) ?? {}) };
+  fields[typeId] = { ...(fields[typeId] ?? {}), [fieldKey]: value };
+  node.attrs = { ...(node.attrs ?? {}), fields };
+  return copy;
 }
 
 /** Group matching notes or tagged items by yyyy-MM-dd for the inline calendar block. */
@@ -92,15 +153,17 @@ export function calendarEntries(args: {
     const dateFields = dateFieldChoices(type);
     for (const o of objects) {
       if (o.deletedAt || o.typeId !== type.id) continue;
-      const date = resolveTypeDate(o, field, dateFields, createdDay);
-      if (!date) continue;
+      const resolved = resolveTypeDate(o, field, dateFields, createdDay);
+      if (!resolved) continue;
       push({
         key: `o:${o.id}`,
-        date,
+        date: resolved.date,
         label: titleOf(o),
         icon: o.icon || type.icon,
         color: type.color,
         objectId: o.id,
+        fieldKey: resolved.fieldKey,
+        isItem: !o.dailyDate,
         done: null,
       });
     }
@@ -116,16 +179,18 @@ export function calendarEntries(args: {
       if (!it.tags.includes(tag)) continue;
       const src = activeById.get(it.objectId);
       if (!src) continue;
-      const date = resolveTagDate(it, src, type, field, dateFields, createdDay);
-      if (!date) continue;
+      const resolved = resolveTagDate(it, src, type, field, dateFields, createdDay);
+      if (!resolved) continue;
       push({
         key: `t:${it.objectId}:${it.path.join('.')}`,
-        date,
+        date: resolved.date,
         label: it.text || titleOf(src),
         icon: it.done != null ? (it.done ? '☑' : '☐') : (type?.icon || src.icon || undefined),
         color: type?.color,
         objectId: it.objectId,
         path: it.path,
+        fieldKey: resolved.fieldKey,
+        isItem: it.isItem,
         done: it.done,
       });
     }

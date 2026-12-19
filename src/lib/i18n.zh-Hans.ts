@@ -1036,4 +1036,6 @@ export const zhHans: Record<string, string> = {
   "Edit calendar": "编辑日历",
   "Nothing on this day.": "这天没有项目。",
   "Nothing in this month yet.": "这个月还没有项目。",
+  "Add existing": "加入现有笔记",
+  "Nothing else to add.": "没有其他可加入的项目。",
 };
