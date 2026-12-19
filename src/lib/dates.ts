@@ -82,7 +82,10 @@ export function parseQuickDate(q: string, now = todayDate()): string | null {
   if (['yesterday', '昨天', '琴日'].includes(s)) return toISODate(addDays(now, -1));
   if (['next week', 'nextweek', '下週', '下周', '下星期'].includes(s)) return toISODate(addDays(now, 7));
   const plus = s.match(/^\+(\d+)d?$/);
-  if (plus) return toISODate(addDays(now, Number(plus[1])));
+  if (plus) {
+    const date = addDays(now, Number(plus[1]));
+    return isValid(date) && date.getFullYear() <= 9999 ? toISODate(date) : null;
+  }
   const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
   const zhWeekday = s.match(/^(?:週|周|星期)([日天一二三四五六])$/)?.[1];
   const di = zhWeekday ? '日一二三四五六'.indexOf(zhWeekday === '天' ? '日' : zhWeekday) : days.findIndex((d) => s.length >= 3 && d.startsWith(s));
@@ -95,7 +98,7 @@ export function parseQuickDate(q: string, now = todayDate()): string | null {
   if (date) {
     const [y, m, d] = date.slice(1).map(Number);
     const dt = new Date(y, m - 1, d);
-    return isValid(dt) && dt.getMonth() === m - 1 ? toISODate(dt) : null;
+    return isValid(dt) && dt.getFullYear() === y && dt.getMonth() === m - 1 ? toISODate(dt) : null;
   }
   return null;
 }

@@ -1,4 +1,5 @@
-import { useT } from '../store/uiStore';
+import { getT, useT } from '../store/uiStore';
+import { showToast } from '../components/Toast';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, Columns2, ImagePlus, LayoutDashboard, Link2, Lock, LockOpen, Pin, PinOff, RotateCcw, Shapes, SquareDashedMousePointer, Trash, X } from 'lucide-react';
 import { relativeTime } from '../lib/dates';
@@ -51,11 +52,21 @@ function TitleInput({ id, value, autoFocus, disabled }: { id: string; value: str
     return next;
   }, [id]);
   const flushInBackground = useCallback(() => {
-    void flush().catch((error) => console.error('Orbit could not save the title', error));
+    void flush().catch((error) => {
+      console.error('Orbit could not save the title', error);
+      showToast({ message: getT()('Couldn’t save all edits. Check your device storage and try again.') });
+    });
   }, [flush]);
   useEffect(() => {
     const unregister = registerDraft(id, flush);
+    const saveWhenHidden = () => {
+      if (document.visibilityState === 'hidden') flushInBackground();
+    };
+    document.addEventListener('visibilitychange', saveWhenHidden);
+    window.addEventListener('pagehide', flushInBackground);
     return () => {
+      document.removeEventListener('visibilitychange', saveWhenHidden);
+      window.removeEventListener('pagehide', flushInBackground);
       flushInBackground();
       unregister();
     };
@@ -301,7 +312,7 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
         {linkedTasks.length > 0 && !isWs && (
           <section className="ctx-tasks-section">
             <h3>
-              Linked Tasks <span className="count">{linkedTasks.length}</span>
+              {tr('Linked tasks')} <span className="count">{linkedTasks.length}</span>
             </h3>
             {linkedTasks.map((t) => (
               <TaskRow key={t.id} task={t} />

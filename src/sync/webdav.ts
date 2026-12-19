@@ -240,7 +240,7 @@ async function syncPass(c: WebDavConfig) {
       }
       // Download (also the second half of a conflict): take the server's version if the note didn't change meanwhile.
       const incoming: Obj | null = r && !r.deleted ? JSON.parse(r.json ?? 'null') : null;
-      if (incoming && incoming.id !== id) throw new LocalizedError('Sync received an invalid note ({id}).', { id });
+      if (r && !r.deleted && incoming?.id !== id) throw new LocalizedError('Sync received an invalid note ({id}).', { id });
       const seen = JSON.stringify(obj);
       after.push(async () => {
         const changedHere = await db.transaction('rw', [db.objects, db.objectSyncBases, db.links, db.tasks, db.types], async () => {
@@ -291,7 +291,10 @@ async function syncPass(c: WebDavConfig) {
         });
         nextBase[key] = ts;
       } else if (action === 'delete-local') {
-        after.push(() => deleteLocalRecord(kind, id));
+        after.push(() => db.transaction('rw', [db.types, db.collections, db.meta, db.blobs], async () => {
+          // Another tab could have edited this record during the upload.
+          if ((await localTs(kind, id)) === mine?.ts) await deleteLocalRecord(kind, id);
+        }));
         delete nextBase[key];
       } else if (mine) {
         nextBase[key] = mine.ts;

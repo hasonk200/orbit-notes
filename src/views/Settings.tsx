@@ -1,8 +1,10 @@
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { askConfirm } from '../components/ConfirmDialog';
 import { Archive, Database, Download, FolderOpen, Keyboard, Monitor, Moon, Palette, RotateCcw, Sun, Sunrise, Upload } from 'lucide-react';
 import { MenuSelect } from '../components/MenuSelect';
 import { SettingsSection } from '../components/SettingsSection';
+import { flushAllDrafts } from '../db/drafts';
 import { downloadBackup } from '../db/backup';
 import { restoreBackup } from '../sync/restore';
 import { useSync } from '../sync/state';
@@ -29,29 +31,33 @@ export function Settings() {
   const cloudSyncOn = !!useSync((s) => s.user);
   const webDavOn = !!useWebDav((s) => s.config);
   const [folder, setFolder] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ section: 'backup' | 'data'; kind: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [storage, setStorage] = useState<{ blobs: number; bytes: number }>({ blobs: 0, bytes: 0 });
+  const storage = useLiveQuery(async () => {
+    const blobs = await db.blobs.toArray();
+    return { blobs: blobs.length, bytes: blobs.reduce((sum, b) => sum + b.size, 0) };
+  }, [], { blobs: 0, bytes: 0 });
   const fileRef = useRef<HTMLInputElement>(null);
 
   const refreshFolder = async () => setFolder(((await getBackupFolder()) as any)?.name ?? null);
   useEffect(() => {
     void refreshFolder();
-    db.blobs.toArray().then((b) => setStorage({ blobs: b.length, bytes: b.reduce((n, x) => n + x.size, 0) }));
   }, []);
 
-  const run = async (fn: () => Promise<string | void>) => {
+  const run = async (fn: () => Promise<string | void>, section: 'backup' | 'data' = 'backup') => {
     setBusy(true);
     setMsg(null);
     try {
       const text = await fn();
-      if (text) setMsg({ kind: 'ok', text });
+      if (text) setMsg({ section, kind: 'ok', text });
     } catch (e: any) {
-      if (e?.name !== 'AbortError') setMsg({ kind: 'err', text: localizeError(e, tr) });
+      if (e?.name !== 'AbortError') setMsg({ section, kind: 'err', text: localizeError(e, tr) });
     } finally {
       setBusy(false);
     }
   };
+
+  const feedback = msg && <div role={msg.kind === 'ok' ? 'status' : 'alert'} className={`banner ${msg.kind === 'ok' ? 'ok' : 'warn'}`}>{msg.text}</div>;
 
   const themes: [Theme, string, React.ReactNode][] = [
     ['light', tr('Light'), <Sun size={15} />],
@@ -200,7 +206,7 @@ export function Settings() {
         ) : (
           <p className="muted small">{tr('Folder backup needs Chrome or Edge. Use .zip export in this browser.')}</p>
         )}
-        {msg && <div className={`banner ${msg.kind === 'ok' ? 'ok' : 'warn'}`}>{msg.text}</div>}
+        {msg?.section === 'backup' && feedback}
       </SettingsSection>
 
       <SettingsSection id="data" icon={<Database size={18} />} tone="#5b7083" title={tr('Data')} summary={dataLine}>
@@ -212,15 +218,17 @@ export function Settings() {
             disabled={busy}
             onClick={() =>
               run(async () => {
+                await flushAllDrafts();
                 await reindexAll();
                 await pruneOrphans();
                 return tr('Links, tasks and tags rebuilt.');
-              })
+              }, 'data')
             }
           >
             <RotateCcw size={15} /> {tr('Rebuild indexes')}
           </button>
         </div>
+        {msg?.section === 'data' && feedback}
       </SettingsSection>
 
       <SettingsSection id="shortcuts" icon={<Keyboard size={18} />} tone="#8b8a86" title={tr('Shortcuts')} summary={tr('Keyboard shortcuts for the computer')}>

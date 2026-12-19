@@ -625,6 +625,7 @@ export function WorkstationBoard({ obj }: { obj: Obj }) {
     const currentTemplate = diaryTemplate(currentObj.content) ?? [];
     const now = new Date();
     const day = await getOrCreateDaily(iso);
+    await flushDrafts(day.id);
     const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     let atEnd = false;
     await saveObject(day.id, (cur) => {

@@ -1,26 +1,41 @@
 import { flushAllDrafts } from '../db/drafts';
-import { isNewVersionOnline, usePwa } from '../lib/pwa';
+import { isNewVersionOnline, reloadForUpdate, usePwa } from '../lib/pwa';
 import { create } from 'zustand';
 import { useSync } from '../sync/state';
+import { syncWebDav, useWebDav } from '../sync/webdav';
 
-const syncNow = async () => (await import('../sync/engine')).syncNow();
+type RefreshNote = 'updating' | 'latest' | 'unknown' | 'offline' | 'unsaved' | 'syncing' | 'error' | 'synced';
+type RefreshState = { busy: boolean; note: RefreshNote | null };
 
-/**
- * "Pull to refresh" for Orbit: load a newer version if one is online (saving open edits first),
- * otherwise sync with the cloud right away. Returns 'reloading' when the page is about to reload.
- */
-export async function refreshOrbit(): Promise<'reloading' | 'synced'> {
-  if (usePwa.getState().updateReady || (await isNewVersionOnline())) {
+/** A failed version check is not evidence that this build is current. A sync may also
+ * be queued, offline or incomplete even when its Promise resolved. */
+export async function refreshOrbit(): Promise<RefreshNote> {
+  const update = usePwa.getState().updateReady || (navigator.onLine ? await isNewVersionOnline() : null);
+  try {
+    if (update) {
+      await reloadForUpdate();
+      return 'updating';
+    }
     await flushAllDrafts();
-    window.location.reload();
-    return 'reloading';
+  } catch {
+    return 'unsaved';
   }
-  await syncNow().catch((e) => console.warn('Orbit: sync on refresh failed', e));
-  return 'synced';
+  if (!navigator.onLine) return 'offline';
+  const google = !!useSync.getState().user;
+  const webdav = !!useWebDav.getState().config;
+  if (!google && !webdav) return update === false ? 'latest' : 'unknown';
+  try {
+    if (google) await (await import('../sync/engine')).syncNow();
+    if (webdav) await syncWebDav();
+    const cloud = useSync.getState();
+    const statuses = [google && cloud.status, webdav && useWebDav.getState().status].filter(Boolean);
+    if (!navigator.onLine || statuses.includes('offline')) return 'offline';
+    if (statuses.includes('error') || (google && cloud.skipped.length)) return 'error';
+    return statuses.every((s) => s === 'synced') ? 'synced' : 'syncing';
+  } catch {
+    return navigator.onLine ? 'error' : 'offline';
+  }
 }
-
-
-type RefreshState = { busy: boolean; note: 'updating' | 'synced' | 'latest' | null };
 
 /** Shared by the Orbit button on Home and the Home tab, so both show the same progress. */
 export const useRefresh = create<RefreshState>(() => ({ busy: false, note: null }));
@@ -33,9 +48,7 @@ export async function refreshFromHome() {
   if (useRefresh.getState().busy) return;
   window.clearTimeout(clearNote);
   useRefresh.setState({ busy: true, note: null });
-  const signedIn = !!useSync.getState().user;
-  const result = await refreshOrbit();
-  if (result === 'reloading') return useRefresh.setState({ busy: true, note: 'updating' });
-  useRefresh.setState({ busy: false, note: signedIn ? 'synced' : 'latest' });
-  clearNote = window.setTimeout(() => useRefresh.setState({ note: null }), 2600);
+  const note = await refreshOrbit().catch(() => 'error' as const);
+  useRefresh.setState({ busy: note === 'updating', note });
+  if (note !== 'updating') clearNote = window.setTimeout(() => useRefresh.setState({ note: null }), 3500);
 }

@@ -26,6 +26,11 @@ async function ensurePermission(handle: any, ask: boolean) {
 
 const KEEP = 14;
 
+/** Leave renamed archives and other ZIPs in the user's folder alone. */
+export function expiredBackups(names: string[]) {
+  return names.filter((n) => /^orbit-backup-\d{4}-\d{2}-\d{2}_\d{6}\.zip$/.test(n)).sort().reverse().slice(KEEP);
+}
+
 /** Write a dated zip into the chosen folder and keep the newest 14. `ask` = may show the permission prompt. */
 export async function backupToFolder(ask = true): Promise<string | null> {
   const handle = await getBackupFolder();
@@ -41,10 +46,9 @@ export async function backupToFolder(ask = true): Promise<string | null> {
   try {
     const names: string[] = [];
     for await (const [n, h] of handle.entries()) {
-      if (h.kind === 'file' && /^orbit-backup-.*\.zip$/.test(n)) names.push(n);
+      if (h.kind === 'file') names.push(n);
     }
-    names.sort().reverse();
-    for (const n of names.slice(KEEP)) await handle.removeEntry(n);
+    for (const n of expiredBackups(names)) await handle.removeEntry(n);
   } catch {
     /* rotation is best-effort */
   }

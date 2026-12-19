@@ -2,6 +2,8 @@ import { useT } from '../store/uiStore';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ShieldCheck, X } from 'lucide-react';
 import { useData } from '../store/dataStore';
+import { showToast } from './Toast';
+import { localizeError } from '../lib/i18n';
 import { downloadBackup } from '../db/backup';
 import { backupToFolder, getBackupFolder } from '../db/fsSync';
 
@@ -60,6 +62,18 @@ export function BackupBanner() {
 
   if (!due || dismissed) return null;
 
+  const backup = async (folder: boolean) => {
+    setBusy(true);
+    try {
+      if (!folder) await downloadBackup();
+      else if (!(await backupToFolder(true))) showToast({ message: tr('Permission to the folder was not granted.') });
+    } catch (error) {
+      showToast({ message: localizeError(error, tr) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const dismiss = () => {
     setDismissed(true);
     try {
@@ -88,14 +102,7 @@ export function BackupBanner() {
           type="button"
           className="btn small primary"
           disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              await backupToFolder(true);
-            } finally {
-              setBusy(false);
-            }
-          }}
+          onClick={() => void backup(true)}
         >
           {tr('Back up to folder')}
         </button>
@@ -104,14 +111,7 @@ export function BackupBanner() {
         type="button"
         className={`btn small${hasFolder ? '' : ' primary'}`}
         disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          try {
-            await downloadBackup();
-          } finally {
-            setBusy(false);
-          }
-        }}
+        onClick={() => void backup(false)}
       >
         {tr('Export .zip')}
       </button>

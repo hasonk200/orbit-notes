@@ -87,6 +87,7 @@ export function schedule(c: Coll, id: string) {
   if (!uid) return;
   pending.add(key(c, id));
   if (!ready || flushing || !navigator.onLine) return;
+  if (useSync.getState().status === 'synced') setStatus({ status: 'syncing' });
   window.clearTimeout(flushTimer);
   flushTimer = window.setTimeout(() => void flush(), 800);
 }
@@ -126,6 +127,7 @@ async function flush() {
       const r = remote.get(k);
       const ref = doc(fs, 'users', userUid, c, id);
       if (!local) {
+        skipped.delete(k);
         // deleted locally → tombstone, unless the cloud already has it deleted
         if (r && !r.deleted) {
           if (n >= 400) await commit();
@@ -177,9 +179,10 @@ async function flush() {
     }
     if (!isCurrent()) return;
     if (failure) retryDelay = 15000;
+    const status = !navigator.onLine ? 'offline' : failure ? 'error' : pending.size ? 'syncing' : 'synced';
     setStatus({
-      skipped: [...skipped], lastSyncAt: Date.now(), error: failure,
-      status: !navigator.onLine ? 'offline' : failure ? 'error' : pending.size ? 'syncing' : 'synced',
+      skipped: [...skipped], error: failure, status,
+      ...(status === 'synced' && !skipped.size ? { lastSyncAt: Date.now() } : {}),
     });
   } catch (e: any) {
     if (!isCurrent()) return;
@@ -381,6 +384,14 @@ export function pauseSync(): () => void {
 /** Re-push everything (manual "Sync now"). */
 export async function syncNow() {
   if (!uid) return;
+  if (!navigator.onLine) return setStatus({ status: 'offline' });
+  if (!ready) return;
   setStatus({ status: 'syncing' });
-  await reconcileAll();
+  const currentSession = session;
+  try {
+    await reconcileAll();
+  } catch (error) {
+    if (session === currentSession) setStatus({ status: 'error', error: error instanceof Error ? error.message : String(error) });
+    throw error;
+  }
 }

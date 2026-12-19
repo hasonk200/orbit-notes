@@ -30,9 +30,14 @@ export interface RemoteData {
 export const emptyRemote = (): RemoteData => ({ format: FORMAT, version: 1, updatedAt: 0, records: {} });
 
 export function parseRemote(text: string | null): RemoteData {
-  if (!text) return emptyRemote();
-  const data = JSON.parse(text);
-  if (data?.format !== FORMAT || typeof data.records !== 'object' || !data.records) throw new Error('The file in the sync folder isn’t Orbit sync data.');
+  if (text === null) return emptyRemote();
+  const invalid = () => new Error('The file in the sync folder isn’t Orbit sync data.');
+  let data;
+  try { data = JSON.parse(text); } catch { throw invalid(); }
+  if (data?.format !== FORMAT || data.version !== 1 || !data.records || typeof data.records !== 'object' || Array.isArray(data.records)) throw invalid();
+  for (const record of Object.values<RemoteRecord>(data.records)) {
+    if (!Number.isFinite(record?.ts) || (record.deleted !== undefined && typeof record.deleted !== 'boolean')) throw invalid();
+  }
   return data as RemoteData;
 }
 
@@ -40,7 +45,10 @@ export type NoteAction = 'same' | 'upload' | 'download' | 'conflict';
 
 /** What to do with one note. `remote` undefined = the server has never seen it. */
 export function planNote(localHash: string | null, remote: RemoteRecord | undefined, base?: { local: string | null; cloud: string | null }): NoteAction {
-  const cloudHash = !remote ? null : remote.deleted ? DELETED_OBJECT : remote.hash ?? null;
+  // A missing/reset sync file is not a deletion. Only an explicit tombstone can delete a note.
+  if (!remote) return localHash === null ? 'same' : 'upload';
+  if (!remote.deleted && (!remote.hash || !remote.json)) throw new Error('The file in the sync folder isn’t Orbit sync data.');
+  const cloudHash = cloudHashOf(remote);
   return chooseObjectSync(localHash, cloudHash, base);
 }
 

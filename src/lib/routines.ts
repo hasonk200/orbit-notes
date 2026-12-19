@@ -87,34 +87,29 @@ export async function createRoutine(input: {
   return rec;
 }
 
-export async function updateRoutine(
+// Read, modify and write together so editing the schedule cannot undo a concurrent check-off.
+function changeRoutine(id: string, change: (cur: RoutineRec, now: number) => RoutineRec) {
+  return db.transaction('rw', db.meta, async () => {
+    const key = routineMetaKey(id);
+    const cur = (await db.meta.get(key))?.value as RoutineRec | undefined;
+    if (!cur) return null;
+    const next = change(cur, Math.max(Date.now(), cur.updatedAt + 1));
+    await db.meta.put({ key, value: next });
+    return next;
+  });
+}
+
+export function updateRoutine(
   id: string,
   patch: Partial<Omit<RoutineRec, 'id' | 'createdAt'>>,
 ): Promise<RoutineRec | null> {
-  const key = routineMetaKey(id);
-  const row = await db.meta.get(key);
-  const cur = row?.value as RoutineRec | undefined;
-  if (!cur) return null;
-  const next = normalizeRoutine({
-    ...cur,
-    ...patch,
-    id: cur.id,
-    createdAt: cur.createdAt,
-    updatedAt: Math.max(Date.now(), cur.updatedAt + 1),
-  });
-  await db.meta.put({ key, value: next });
-  return next;
+  return changeRoutine(id, (cur, now) =>
+    normalizeRoutine({ ...cur, ...patch, id: cur.id, createdAt: cur.createdAt, updatedAt: now }),
+  );
 }
 
-export async function toggleRoutine(id: string, iso = todayISO()): Promise<RoutineRec | null> {
-  const key = routineMetaKey(id);
-  const row = await db.meta.get(key);
-  const cur = row?.value as RoutineRec | undefined;
-  if (!cur) return null;
-  const now = Math.max(Date.now(), cur.updatedAt + 1);
-  const next = toggleRoutineForDate(cur, iso, now);
-  await db.meta.put({ key, value: next });
-  return next;
+export function toggleRoutine(id: string, iso = todayISO()): Promise<RoutineRec | null> {
+  return changeRoutine(id, (cur, now) => toggleRoutineForDate(cur, iso, now));
 }
 
 /** Lead-time choices for monthly routines, in days. */

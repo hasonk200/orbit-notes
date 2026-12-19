@@ -7,6 +7,8 @@ const convert = OpenCC.Converter({ from: 'twp', to: 'cn' });
 /** Words OpenCC leaves in Taiwan/Hong Kong usage, or Orbit names that read better another way on the mainland. */
 const WORDS = [
   ['甚么', '什么'],
+  ['脱机', '离线'],
+  ['保存空间', '存储空间'],
   ['行事历', '日历'],
   ['预设', '默认'],
   ['拷贝', '复制'],

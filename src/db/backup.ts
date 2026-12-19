@@ -1,5 +1,6 @@
 import { db, SCHEMA_VERSION, setMeta, type BlobRec, type CollectionRec, type MetaRec, type Obj, type ObjType, type TaskRec } from './schema';
 import { clearBlobUrlCache, extForMime } from './blobs';
+import { flushAllDrafts } from './drafts';
 import { reindexAll } from './indexers';
 import { extractBlobIds } from '../lib/content';
 import { LocalizedError } from '../lib/i18n';
@@ -7,13 +8,31 @@ import { LocalizedError } from '../lib/i18n';
 // Device-only settings: the WebDAV entries hold a password and this device's sync state.
 const LOCAL_META_KEYS = new Set(['backupDirHandle', 'webdavConfig', 'webdavBase']);
 
+function checkImages(objects: Obj[], types: ObjType[], blobs: BlobRec[]) {
+  const available = new Set(blobs.map((b) => b.id));
+  for (const b of blobs) {
+    if (b.data.size !== b.size) throw new LocalizedError('The Orbit backup contains an incomplete image ({id}).', { id: b.id });
+  }
+  const check = (id: string) => {
+    if (!available.has(id)) throw new LocalizedError('The Orbit backup is missing referenced image {id}.', { id });
+  };
+  for (const o of objects) {
+    extractBlobIds(o.content).forEach(check);
+    if (o.cover) check(o.cover);
+  }
+  for (const type of types) extractBlobIds(type.defaultTemplate ?? undefined).forEach(check);
+}
+
 export async function buildBackupZip(): Promise<Blob> {
+  await flushAllDrafts();
   const [meta, types, collections, objects, links, tasks, blobs] = await db.transaction(
     'r', [db.meta, db.types, db.collections, db.objects, db.links, db.tasks, db.blobs], () => Promise.all([
       db.meta.toArray(), db.types.toArray(), db.collections.toArray(), db.objects.toArray(),
       db.links.toArray(), db.tasks.toArray(), db.blobs.toArray(),
     ]),
   );
+  // An image can still be waiting to sync. Never replace a good backup with one we can't restore.
+  checkImages(objects, types, blobs);
   const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
   const blobMeta = blobs.map(({ data: _data, ...rest }) => ({ ...rest, file: `media/${rest.id}.${extForMime(rest.mimeType)}` }));
@@ -79,11 +98,19 @@ export async function readBackupZip(file: Blob) {
   if (version > SCHEMA_VERSION) throw new Error('This backup comes from a newer version of Orbit.');
 
   const meta = backupRows<MetaRec>(data.meta, 'settings', 'key');
+  const validTime = (v: unknown) => typeof v === 'number' && Number.isFinite(new Date(v).getTime());
+  const stringList = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === 'string');
+  if (meta.some(({ key, value }) => (key === 'pinned' && !stringList(value)) ||
+    ((key === 'lastBackupAt' || key === 'pinnedUpdatedAt') && value != null && !validTime(value)))) {
+    throw new LocalizedError('The Orbit backup contains invalid settings.');
+  }
   const types = backupRows<ObjType>(data.types, 'types');
   const collections = backupRows<CollectionRec>(data.collections, 'collections');
   const objects = backupRows<Obj>(data.objects, 'objects', 'id', true);
   const tasks = backupRows<TaskRec>(data.tasks, 'tasks');
-  if (objects.some((o) => typeof o.title !== 'string' || typeof o.typeId !== 'string' || !isRecord(o.content) || !isRecord(o.props))) {
+  if (objects.some((o) => typeof o.title !== 'string' || typeof o.typeId !== 'string' || !isRecord(o.content) || !isRecord(o.props) ||
+    o.content.type !== 'doc' || !validTime(o.createdAt) || !validTime(o.updatedAt) ||
+    (o.deletedAt != null && !validTime(o.deletedAt)) || (o.collectionIds != null && !stringList(o.collectionIds)))) {
     throw new Error('The Orbit backup contains an invalid object.');
   }
 
@@ -98,14 +125,7 @@ export async function readBackupZip(file: Blob) {
     if (bytes.byteLength !== b.size) throw new LocalizedError('The Orbit backup contains an incomplete image ({id}).', { id: b.id });
     blobs.push({ ...b, data: new Blob([bytes], { type: b.mimeType }) });
   }
-  const available = new Set(blobs.map((b) => b.id));
-  const used = new Set([
-    ...objects.flatMap((o) => [...extractBlobIds(o.content), ...(o.cover ? [o.cover] : [])]),
-    ...types.flatMap((t) => extractBlobIds(t.defaultTemplate ?? undefined)),
-  ]);
-  for (const id of used) {
-    if (!available.has(id)) throw new LocalizedError('The Orbit backup is missing referenced image {id}.', { id });
-  }
+  checkImages(objects, types, blobs);
   return { meta, types, collections, objects, tasks, blobs };
 }
 
@@ -128,6 +148,7 @@ const KEPT_ON_RESTORE = ['backupDirHandle', 'webdavConfig'];
  */
 export async function importBackupZip(file: Blob) {
   const { meta, types, collections, objects, tasks, blobs } = await readBackupZip(file);
+  await flushAllDrafts();
   await db.transaction('rw', [db.meta, db.types, db.collections, db.objects, db.links, db.tasks, db.blobs, db.objectSyncBases], async () => {
     const kept = (await db.meta.bulkGet(KEPT_ON_RESTORE)).filter((m): m is MetaRec => !!m);
     await Promise.all([

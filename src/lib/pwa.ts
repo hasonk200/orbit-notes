@@ -1,5 +1,6 @@
 /** Home-screen app support: service worker, install prompt and update notice. */
 import { create } from 'zustand';
+import { flushAllDrafts } from '../db/drafts';
 import { isNativeApp } from './native';
 
 interface InstallPromptEvent extends Event {
@@ -33,7 +34,8 @@ export async function promptInstall() {
   return outcome === 'accepted';
 }
 
-export function reloadForUpdate() {
+export async function reloadForUpdate() {
+  await flushAllDrafts();
   window.location.reload();
 }
 
@@ -48,17 +50,21 @@ function runningScript() {
  * picks the new version up; this only tells whether that reload is worth doing. It compares
  * the hashed script name in the live index.html with the running one.
  */
-export async function isNewVersionOnline(): Promise<boolean> {
-  if (!import.meta.env.PROD) return false;
+export async function isNewVersionOnline(): Promise<boolean | null> {
+  if (!import.meta.env.PROD || isNativeApp()) return null;
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 6000);
   try {
-    const response = await fetch(import.meta.env.BASE_URL, { cache: 'no-store' });
-    if (!response.ok) return false;
+    const response = await fetch(import.meta.env.BASE_URL, { cache: 'no-store', signal: controller.signal });
+    if (!response.ok) return null;
     const html = await response.text();
     const src = html.match(/<script\b[^>]*\btype="module"[^>]*\bsrc="([^"]+)"/)?.[1];
     const now = runningScript();
-    return !!src && !!now && new URL(src, window.location.href).pathname !== now;
+    return src && now ? new URL(src, window.location.href).pathname !== now : null;
   } catch {
-    return false;
+    return null;
+  } finally {
+    window.clearTimeout(timeout);
   }
 }
 

@@ -1,3 +1,5 @@
+import { LocalizedError } from '../lib/i18n';
+
 type Flush = () => Promise<void>;
 const drafts = new Map<string, Set<Flush>>();
 
@@ -22,5 +24,7 @@ export async function flushDrafts(id: string) {
 
 /** Save every open editor's pending changes (before a reload, for example). */
 export async function flushAllDrafts() {
-  await Promise.allSettled([...drafts.values()].flatMap((set) => [...set].map((flush) => flush())));
+  const results = await Promise.allSettled([...drafts.keys()].map(flushDrafts));
+  const failure = results.find((r) => r.status === 'rejected');
+  if (failure) throw new LocalizedError('Couldn’t save all edits. Check your device storage and try again.', undefined, { cause: failure.reason });
 }
