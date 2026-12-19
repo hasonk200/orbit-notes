@@ -9025,6 +9025,15 @@ body.is-marquee-selecting * {
   gap: 6px;
   margin-top: 8px;
 }
+.cal-ctx-menu {
+  position: fixed;
+  z-index: 900;
+  min-width: 176px;
+  padding: 4px;
+}
+.cal-ctx-menu .menu-item.danger {
+  color: var(--danger);
+}
 .cal-block .month-item {
   display: flex;
   align-items: center;

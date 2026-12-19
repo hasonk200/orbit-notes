@@ -458,6 +458,36 @@ export function RichEditor({
       autofocus: autofocus ? 'end' : false,
       editorProps: {
         attributes: { class: `prose ${className ?? ''}`, spellcheck: 'true' },
+        // Dragging a note out of the calendar block (or moving an objectLink) inserts a real link pill, never a raw UUID/text.
+        handleDrop: (view, event) => {
+          if (!view.editable) return false;
+          const el = event.target as HTMLElement | null;
+          if (el?.closest?.('.cal-block .month-cell') || el?.closest?.('.olink')) return false;
+          if (event.dataTransfer?.types?.includes('text/orbit-block')) return false;
+          const objectId = event.dataTransfer?.getData('application/x-orbit-object');
+          if (!objectId) return false;
+          const linkType = view.state.schema.nodes.objectLink;
+          const paraType = view.state.schema.nodes.paragraph;
+          if (!linkType) return false;
+          const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
+          const pos = Math.max(0, Math.min(coords?.pos ?? view.state.selection.from, view.state.doc.content.size));
+          const $pos = view.state.doc.resolve(pos);
+          if ($pos.parent.type.spec.code) return false;
+          event.preventDefault();
+          const inlineNodes = [linkType.create({ id: objectId, display: 'inline' }), view.state.schema.text(' ')];
+          try {
+            const tr = $pos.parent.inlineContent
+              ? view.state.tr.insert(pos, inlineNodes)
+              : paraType
+                ? view.state.tr.insert(pos, paraType.create(null, inlineNodes))
+                : null;
+            if (!tr) return false;
+            view.dispatch(tr);
+            return true;
+          } catch {
+            return false;
+          }
+        },
         // Browsers refuse to open file:// links from a web page, so open natively in desktop or copy on web.
         handleClick: (_view, _pos, event) => {
           const a = (event.target as HTMLElement | null)?.closest?.('a[href]');

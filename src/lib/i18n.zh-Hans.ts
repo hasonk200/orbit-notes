@@ -1039,4 +1039,7 @@ export const zhHans: Record<string, string> = {
   "Add existing": "加入现有笔记",
   "Nothing else to add.": "没有其他可加入的项目。",
   "Choose a type…": "选择类型…",
+  "Create a linked sub-page": "创建并链接子页面",
+  "Remove from calendar": "从日历移除",
+  "Move this note to Trash? You can restore it from Trash.": "要把这篇笔记移到垃圾桶吗？你可以从垃圾桶还原。",
 };

@@ -3,11 +3,16 @@ import { PluginKey } from '@tiptap/pm/state';
 import Suggestion from '@tiptap/suggestion';
 import { runItem, suggestRender, type SuggestItem } from './suggestStore';
 import { pickImage } from './extensions/BlobImage';
-import { getT } from '../store/uiStore';
+import { getT, useUI } from '../store/uiStore';
 import { includesText } from '../lib/search';
 import { todayISO } from '../lib/dates';
+import { createObject } from '../db/indexers';
+import { saveDraftsBeforeNavigation } from '../db/drafts';
+import { objPath } from '../store/pane';
 
-const ITEMS: Omit<SuggestItem, 'key'>[] = [
+type SlashItem = Omit<SuggestItem, 'key'> & { keywords?: string[] };
+
+const ITEMS: SlashItem[] = [
   { label: 'Text', icon: '¶', hint: 'Plain paragraph', section: 'Basic', run: (e, r) => e.chain().focus().deleteRange(r).setParagraph().run() },
   { label: 'Heading 1', icon: 'H1', section: 'Basic', run: (e, r) => e.chain().focus().deleteRange(r).setHeading({ level: 1 }).run() },
   { label: 'Heading 2', icon: 'H2', section: 'Basic', run: (e, r) => e.chain().focus().deleteRange(r).setHeading({ level: 2 }).run() },
@@ -30,6 +35,33 @@ const ITEMS: Omit<SuggestItem, 'key'>[] = [
     run: (e, r) => {
       e.chain().focus().deleteRange(r).run();
       pickImage(e);
+    },
+  },
+  {
+    label: 'Page',
+    icon: '📄',
+    hint: 'Create a linked sub-page',
+    section: 'Links',
+    keywords: ['note', 'subpage', 'new page', '筆記', '頁面', '新增筆記', '新增頁面'],
+    run: (e, r) => {
+      e.chain().focus().deleteRange(r).run();
+      void createObject('page').then(async (obj) => {
+        if (!e.isDestroyed) {
+          const pos = Math.min(r.from, e.state.doc.content.size);
+          e.chain()
+            .focus()
+            .insertContentAt(pos, [
+              { type: 'objectLink', attrs: { id: obj.id, display: 'inline' } },
+              { type: 'text', text: ' ' },
+            ])
+            .run();
+        }
+        await saveDraftsBeforeNavigation();
+        const path = `${objPath(obj.id)}?new=1`;
+        const ui = useUI.getState();
+        if (!e.isDestroyed && e.view.dom.closest?.('.pane-split') && ui.split) ui.splitGo(path);
+        else ui.mainGo?.(path);
+      });
     },
   },
   { label: 'Link object', icon: '↗', hint: 'Type [[', section: 'Links', run: (e, r) => e.chain().focus().deleteRange(r).insertContent('[[').run() },
@@ -75,7 +107,9 @@ export const SlashMenu = Extension.create({
         char: '/',
         items: ({ query }) => {
           const tr = getT();
-          return ITEMS.filter((i) => [i.label, i.section ?? ''].some((label) => includesText(label, query) || includesText(tr(label), query))).map((i) => ({
+          return ITEMS.filter((i) =>
+            [i.label, i.section ?? '', ...(i.keywords ?? [])].some((label) => includesText(label, query) || includesText(tr(label), query)),
+          ).map((i) => ({
             ...i,
             key: i.label,
             label: tr(i.label),

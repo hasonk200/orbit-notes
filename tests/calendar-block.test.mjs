@@ -236,6 +236,16 @@ test('writableDateField, canDragCalendarEntry, and patchItemFieldInDoc support N
     canDragCalendarEntry({ key: 'o:p1', date: '2026-12-18', label: 'Alpha', objectId: 'p1', fieldKey: 'due', isItem: true, done: null }, { source: 'type', type: 'project', field: 'due' }, projectType),
     true,
   );
+  // Page type has no date property, so automatic/note mode still allows dragging via dailyDate.
+  const pageType = { id: 'page', name: 'Page', icon: '📄', color: '#8b8a86', order: 0, properties: [] };
+  assert.equal(
+    canDragCalendarEntry({ key: 'o:n1', date: '2026-12-18', label: 'Note', objectId: 'n1', isItem: true, done: null }, { source: 'type', type: 'page', field: '' }, pageType),
+    true,
+  );
+  assert.equal(
+    canDragCalendarEntry({ key: 'o:daily-2026-12-18', date: '2026-12-18', label: 'Day', objectId: 'daily-2026-12-18', isItem: false, done: null }, { source: 'type', type: 'daily', field: '' }, dailyType),
+    false,
+  );
   assert.equal(
     canDragCalendarEntry({ key: 't:n1:0.0', date: '2026-12-18', label: 'Para', objectId: 'n1', path: [0], isItem: false, done: null }, { source: 'tag', tag: '支出', field: '' }, expenseType),
     false,
@@ -255,5 +265,8 @@ test('writableDateField, canDragCalendarEntry, and patchItemFieldInDoc support N
   const moved = patchItemFieldInDoc(doc, [0, 0], 'expense', 'paidAt', '2026-12-20');
   assert.equal(moved.content[0].content[0].attrs.fields.expense.paidAt, '2026-12-20');
   assert.equal(moved.content[0].content[0].attrs.fields.expense.amount, 50);
+  const cleared = patchItemFieldInDoc(moved, [0, 0], 'expense', 'paidAt', null);
+  assert.equal('paidAt' in cleared.content[0].content[0].attrs.fields.expense, false);
+  assert.equal(cleared.content[0].content[0].attrs.fields.expense.amount, 50);
   assert.equal(patchItemFieldInDoc(doc, [9, 0], 'expense', 'paidAt', '2026-12-20'), null);
 });

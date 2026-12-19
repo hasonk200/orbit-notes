@@ -100,20 +100,25 @@ export function writableDateField(query: CalendarQuery, type?: ObjType): string 
   return dateFields[0]?.key ?? null;
 }
 
-/** Whether dragging this entry onto another day can update its date field. */
+/** Whether dragging this entry onto another day can update its date field (or dailyDate for types without date properties). */
 export function canDragCalendarEntry(entry: CalendarEntry, query: CalendarQuery, type?: ObjType): boolean {
-  if (!writableDateField(query, type)) return false;
-  if (query.source === 'tag') return Boolean(entry.isItem && entry.path);
-  return Boolean(entry.fieldKey || !entry.objectId.startsWith('daily-'));
+  if (query.source === 'tag') {
+    return Boolean(writableDateField(query, type) && entry.isItem && entry.path);
+  }
+  if (!type || type.id === 'daily' || type.id === 'ai-log') return false;
+  if (entry.objectId.startsWith('daily-') || entry.objectId.startsWith('ai-log-')) return false;
+  if (query.field === 'note') return true;
+  if (query.field) return Boolean(writableDateField(query, type));
+  return true;
 }
 
-/** Return a copy of `doc` with `fields[typeId][fieldKey]` updated on the list/task item at `path`. */
+/** Return a copy of `doc` with `fields[typeId][fieldKey]` updated (or deleted when null) on the list/task item at `path`. */
 export function patchItemFieldInDoc(
   doc: JSONContent | undefined,
   path: readonly number[],
   typeId: string,
   fieldKey: string,
-  value: string,
+  value: string | null,
 ): JSONContent | null {
   if (!doc || !path.length) return null;
   const copy: JSONContent = JSON.parse(JSON.stringify(doc));
@@ -124,7 +129,10 @@ export function patchItemFieldInDoc(
   }
   if (node.type !== 'listItem' && node.type !== 'taskItem') return null;
   const fields: ItemFields = { ...((node.attrs?.fields as ItemFields | null) ?? {}) };
-  fields[typeId] = { ...(fields[typeId] ?? {}), [fieldKey]: value };
+  const bucket = { ...(fields[typeId] ?? {}) };
+  if (value === null || value === '') delete bucket[fieldKey];
+  else bucket[fieldKey] = value;
+  fields[typeId] = bucket;
   node.attrs = { ...(node.attrs ?? {}), fields };
   return copy;
 }

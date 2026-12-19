@@ -1048,6 +1048,9 @@ export const zhHant: Record<string, string> = {
   "Add existing": "加入現有筆記",
   "Nothing else to add.": "沒有其他可加入的項目。",
   "Choose a type…": "選擇類型…",
+  "Create a linked sub-page": "建立並連結子頁面",
+  "Remove from calendar": "從日曆移除",
+  "Move this note to Trash? You can restore it from Trash.": "要把這篇筆記移到垃圾桶嗎？你可以從垃圾桶還原。",
 };
 
 export function resolveLanguage(saved: string | null, preferred: readonly string[]): Language {

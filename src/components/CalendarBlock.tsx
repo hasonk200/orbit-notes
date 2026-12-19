@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { addDays, addMonths, endOfMonth, endOfWeek, format, isSameMonth, startOfMonth, startOfWeek } from 'date-fns';
-import { CalendarDays, ChevronLeft, ChevronRight, Pencil, Plus, X } from 'lucide-react';
+import { CalendarDays, CalendarOff, ChevronLeft, ChevronRight, ExternalLink, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { ObjType, PropertyDef } from '../db/schema';
-import { createObject, saveObject, setProp } from '../db/indexers';
+import { createObject, saveObject, setProp, softDelete } from '../db/indexers';
 import { requestJump } from '../editor/jump';
 import { calendarEntries, canDragCalendarEntry, dateFieldChoices, patchItemFieldInDoc, writableDateField, type CalendarEntry, type CalendarQuery } from '../lib/calendarBlock';
 import { dailyTitle, dateLabel, fromISODate, logicalDay, toISODate, todayISO } from '../lib/dates';
@@ -15,6 +16,7 @@ import { displayTitle, useActiveObjects, useData } from '../store/dataStore';
 import { objPath, useOpen } from '../store/pane';
 import { useT, useUI } from '../store/uiStore';
 import { useTaggedItems } from './LiveSearchTable';
+import { askConfirm } from './ConfirmDialog';
 import { MenuSelect } from './MenuSelect';
 import { Popover } from './Popover';
 
@@ -161,7 +163,11 @@ export function CalendarBlockView({
   const [local, setLocal] = useState<CalendarQuery>(query);
   useEffect(() => setLocal(query), [query]);
   const q = onChange ? query : local;
-  const change = (next: CalendarQuery) => (onChange ? onChange(next) : setLocal(next));
+  const change = (next: CalendarQuery) => {
+    setPickingExisting(false);
+    if (onChange) onChange(next);
+    else setLocal(next);
+  };
 
   const [editing, setEditing] = useState(startEditing);
   const [month, setMonth] = useState(() => startOfMonth(fromISODate(todayISO())));
@@ -170,7 +176,24 @@ export function CalendarBlockView({
   const [dropDay, setDropDay] = useState<string | null>(null);
   const [pickingExisting, setPickingExisting] = useState(false);
   const [pickQuery, setPickQuery] = useState('');
+  const [ctxMenu, setCtxMenu] = useState<{ entry: CalendarEntry; x: number; y: number } | null>(null);
   const addExistingBtn = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const close = () => setCtxMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', close, true);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [ctxMenu]);
 
   const nonAiTypes = useMemo(() => allTypes.filter((t) => t.space !== 'ai'), [allTypes]);
   const tag = normalizeTagName(q.tag ?? '');
@@ -180,9 +203,10 @@ export function CalendarBlockView({
 
   const configured = q.source === 'type' ? Boolean(activeType) : Boolean(tag);
   const writableField = useMemo(() => writableDateField(q, activeType), [q, activeType]);
-  const canQuickCreate = Boolean(
-    editable && configured && writableField && q.source === 'type' && activeType && activeType.id !== 'daily' && activeType.id !== AI_LOG_TYPE,
-  );
+  const isMovableType = Boolean(activeType && activeType.id !== 'daily' && activeType.id !== AI_LOG_TYPE);
+  const canAcceptTypeDrop = Boolean(editable && configured && q.source === 'type' && isMovableType && (writableField || !q.field || q.field === 'note'));
+  const canQuickCreate = canAcceptTypeDrop;
+  const canDropAny = Boolean(editable && (canAcceptTypeDrop || (q.source === 'tag' && writableField)));
 
   const entriesByDate = useMemo(
     () =>
@@ -229,25 +253,74 @@ export function CalendarBlockView({
     setPickingExisting(false);
   };
 
+  const assignObjectToDay = async (objectId: string, targetIso: string) => {
+    if (!editable || q.source !== 'type' || !activeType) return;
+    if (objectId.startsWith('daily-') || objectId.startsWith('ai-log-')) return;
+    if (writableField) {
+      await setProp(objectId, writableField, targetIso);
+    } else if (!q.field || q.field === 'note') {
+      await saveObject(objectId, { dailyDate: targetIso });
+    }
+  };
+
   const createOnDay = async (iso: string, e: React.MouseEvent) => {
-    if (!canQuickCreate || !activeType || !writableField) return;
-    const obj = await createObject(activeType.id, { props: { [writableField]: iso } });
+    if (!canQuickCreate || !activeType) return;
+    const obj = writableField
+      ? await createObject(activeType.id, { props: { [writableField]: iso } })
+      : await createObject(activeType.id, { dailyDate: iso });
     open(`${objPath(obj.id)}?new=1`, e);
   };
 
   const moveEntryToDay = async (entry: CalendarEntry, targetIso: string) => {
     if (!editable || entry.date === targetIso) return;
-    const key = entry.fieldKey ?? writableField;
-    if (!key) return;
     if (q.source === 'type') {
-      await setProp(entry.objectId, key, targetIso);
+      const key = entry.fieldKey ?? writableField;
+      if (key) {
+        await setProp(entry.objectId, key, targetIso);
+      } else if (!entry.objectId.startsWith('daily-') && !entry.objectId.startsWith('ai-log-')) {
+        await saveObject(entry.objectId, { dailyDate: targetIso });
+      }
       return;
     }
+    const key = entry.fieldKey ?? writableField;
+    if (!key) return;
     if (q.source === 'tag' && activeType && entry.path) {
       await saveObject(entry.objectId, (cur) => ({
         content: patchItemFieldInDoc(cur.content, entry.path!, activeType.id, key, targetIso) ?? cur.content,
       }));
     }
+  };
+
+  const removeEntryFromCalendar = async (entry: CalendarEntry) => {
+    if (!editable) return;
+    if (q.source === 'type') {
+      if (entry.fieldKey) await setProp(entry.objectId, entry.fieldKey, null);
+      else if (!entry.objectId.startsWith('daily-') && !entry.objectId.startsWith('ai-log-')) {
+        await saveObject(entry.objectId, { dailyDate: null });
+      }
+      return;
+    }
+    if (q.source === 'tag' && activeType && entry.path && entry.fieldKey) {
+      await saveObject(entry.objectId, (cur) => ({
+        content: patchItemFieldInDoc(cur.content, entry.path!, activeType.id, entry.fieldKey!, null) ?? cur.content,
+      }));
+    }
+  };
+
+  const canRemoveEntry = (entry: CalendarEntry) => {
+    if (!editable) return false;
+    if (q.source === 'type') return Boolean(entry.fieldKey);
+    return Boolean(q.source === 'tag' && activeType && entry.path && entry.fieldKey);
+  };
+
+  const openEntryMenu = (entry: CalendarEntry, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setCtxMenu({
+      entry,
+      x: Math.max(8, Math.min(e.clientX, window.innerWidth - 200)),
+      y: Math.max(8, Math.min(e.clientY, window.innerHeight - 140)),
+    });
   };
 
   const selectedEntries = selectedDay ? (entriesByDate.get(selectedDay) ?? []) : [];
@@ -256,10 +329,27 @@ export function CalendarBlockView({
     const onDay = new Set(selectedEntries.map((e) => e.objectId));
     return objects
       .filter((o) => !o.deletedAt && o.typeId === activeType.id && !onDay.has(o.id))
-      .filter((o) => includesText(displayTitle(o, tr), pickQuery))
+      .filter((o) => includesText(displayTitle(o, tr), pickQuery) || (o.title && includesText(o.title, pickQuery)))
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .slice(0, 12);
   }, [canQuickCreate, activeType, selectedDay, selectedEntries, objects, pickQuery, tr]);
+
+  const toggleDay = (iso: string) => {
+    setPickingExisting(false);
+    if (!configured) {
+      if (editable && onChange) setEditing(true);
+      return;
+    }
+    setSelectedDay((prev) => (prev === iso ? null : iso));
+  };
+
+  const canAcceptExternalDrag = (types: readonly string[]) => {
+    if (!canAcceptTypeDrop || !activeType) return false;
+    if (!types.includes('application/x-orbit-object')) return false;
+    const typeMarkers = types.filter((t) => t.startsWith('application/x-orbit-type-'));
+    if (!typeMarkers.length) return true;
+    return typeMarkers.includes(`application/x-orbit-type-${activeType.id.toLowerCase()}`);
+  };
 
   return (
     <div className="cal-block">
@@ -293,6 +383,7 @@ export function CalendarBlockView({
             onClick={() => {
               setMonth(startOfMonth(fromISODate(todayISO())));
               setSelectedDay(null);
+              setPickingExisting(false);
             }}
           >
             {tr('Today')}
@@ -332,13 +423,12 @@ export function CalendarBlockView({
                 <div
                   key={iso}
                   className={`month-cell${isSameMonth(d, month) ? '' : ' other'}${iso === today ? ' today' : ''}${activeDay ? ' cal-day-active' : ''}${isDropTarget ? ' cal-drop-target' : ''}`}
-                  onClick={() => {
-                    setPickingExisting(false);
-                    setSelectedDay((prev) => (prev === iso ? null : iso));
-                  }}
+                  onClick={() => toggleDay(iso)}
                   onDragOver={(e) => {
-                    if (!dragEntry || !editable || !writableField) return;
+                    const hasExternal = canAcceptExternalDrag(Array.from(e.dataTransfer?.types ?? []));
+                    if (!canDropAny || (!dragEntry && !hasExternal)) return;
                     e.preventDefault();
+                    e.stopPropagation();
                     e.dataTransfer.dropEffect = 'move';
                     if (dropDay !== iso) setDropDay(iso);
                   }}
@@ -346,13 +436,23 @@ export function CalendarBlockView({
                     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropDay((cur) => (cur === iso ? null : cur));
                   }}
                   onDrop={(e) => {
-                    if (!dragEntry || !editable || !writableField) return;
+                    const externalId = e.dataTransfer?.getData('application/x-orbit-object');
+                    if (!canDropAny || (!dragEntry && !externalId)) return;
                     e.preventDefault();
                     e.stopPropagation();
                     setDropDay(null);
-                    const moved = dragEntry;
-                    setDragEntry(null);
-                    void moveEntryToDay(moved, iso);
+                    if (dragEntry) {
+                      const moved = dragEntry;
+                      setDragEntry(null);
+                      void moveEntryToDay(moved, iso);
+                      return;
+                    }
+                    if (externalId && canAcceptTypeDrop && activeType) {
+                      const dropped = objects.find((o) => o.id === externalId && !o.deletedAt);
+                      if (dropped && dropped.typeId === activeType.id) {
+                        void assignObjectToDay(dropped.id, iso);
+                      }
+                    }
                   }}
                 >
                   <div className="month-cell-head">
@@ -362,8 +462,7 @@ export function CalendarBlockView({
                       aria-label={dailyTitle(iso, tr)}
                       onClick={(e) => {
                         e.stopPropagation();
-                        setPickingExisting(false);
-                        setSelectedDay((prev) => (prev === iso ? null : iso));
+                        toggleDay(iso);
                       }}
                     >
                       {d.getDate()}
@@ -398,7 +497,8 @@ export function CalendarBlockView({
                           e.stopPropagation();
                           setDragEntry(it);
                           e.dataTransfer.effectAllowed = 'move';
-                          e.dataTransfer.setData('text/plain', it.objectId);
+                          e.dataTransfer.setData('application/x-orbit-object', it.objectId);
+                          e.dataTransfer.setData('text/plain', it.label);
                         }}
                         onDragEnd={() => {
                           setDragEntry(null);
@@ -408,6 +508,7 @@ export function CalendarBlockView({
                           e.stopPropagation();
                           openEntry(it, e);
                         }}
+                        onContextMenu={(e) => openEntryMenu(it, e)}
                       >
                         <span className={it.icon ? 'cal-icon' : 'cal-icon cal-dot'} aria-hidden={!it.icon}>
                           {it.icon || '•'}
@@ -437,22 +538,39 @@ export function CalendarBlockView({
               </div>
               {selectedEntries.length ? (
                 <div className="cal-day-list">
-                  {selectedEntries.map((it) => (
-                    <button
-                      key={it.key}
-                      type="button"
-                      className={`month-item cal-day-item${it.done ? ' done' : ''}`}
-                      style={{ ['--type-color' as any]: it.color }}
-                      onClick={(e) => openEntry(it, e)}
-                    >
-                      {it.icon && <span>{it.icon}</span>} <span>{it.label}</span>
-                    </button>
-                  ))}
+                  {selectedEntries.map((it) => {
+                    const draggable = editable && canDragCalendarEntry(it, q, activeType);
+                    return (
+                      <button
+                        key={it.key}
+                        type="button"
+                        className={`month-item cal-day-item${it.done ? ' done' : ''}${dragEntry?.key === it.key ? ' is-dragging' : ''}`}
+                        style={{ ['--type-color' as any]: it.color }}
+                        draggable={draggable}
+                        onDragStart={(e) => {
+                          if (!draggable) return;
+                          e.stopPropagation();
+                          setDragEntry(it);
+                          e.dataTransfer.effectAllowed = 'move';
+                          e.dataTransfer.setData('application/x-orbit-object', it.objectId);
+                          e.dataTransfer.setData('text/plain', it.label);
+                        }}
+                        onDragEnd={() => {
+                          setDragEntry(null);
+                          setDropDay(null);
+                        }}
+                        onClick={(e) => openEntry(it, e)}
+                        onContextMenu={(e) => openEntryMenu(it, e)}
+                      >
+                        {it.icon && <span>{it.icon}</span>} <span>{it.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               ) : (
                 <p className="muted small cal-day-empty">{tr('Nothing on this day.')}</p>
               )}
-              {canQuickCreate && activeType && writableField && (
+              {canQuickCreate && activeType && (
                 <div className="cal-day-actions">
                   <button type="button" className="btn small" onClick={(e) => void createOnDay(selectedDay, e)}>
                     <Plus size={13} /> {tr('New {type}', { type: typeLabel(activeType, tr) })}
@@ -482,7 +600,7 @@ export function CalendarBlockView({
                             key={o.id}
                             type="button"
                             onClick={() => {
-                              void setProp(o.id, writableField, selectedDay);
+                              void assignObjectToDay(o.id, selectedDay);
                               setPickingExisting(false);
                             }}
                           >
@@ -497,6 +615,66 @@ export function CalendarBlockView({
               )}
             </div>
           )}
+      {ctxMenu &&
+        createPortal(
+          <div
+            className="popover menu cal-ctx-menu"
+            style={{ left: ctxMenu.x, top: ctxMenu.y }}
+            role="menu"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="menu-item"
+              role="menuitem"
+              onClick={(e) => {
+                const target = ctxMenu.entry;
+                setCtxMenu(null);
+                openEntry(target, e);
+              }}
+            >
+              <ExternalLink size={14} /> {tr('Open')}
+            </button>
+            {canRemoveEntry(ctxMenu.entry) && (
+              <button
+                type="button"
+                className="menu-item"
+                role="menuitem"
+                onClick={() => {
+                  const target = ctxMenu.entry;
+                  setCtxMenu(null);
+                  void removeEntryFromCalendar(target);
+                }}
+              >
+                <CalendarOff size={14} /> {tr('Remove from calendar')}
+              </button>
+            )}
+            {editable &&
+              q.source === 'type' &&
+              !ctxMenu.entry.objectId.startsWith('daily-') &&
+              !ctxMenu.entry.objectId.startsWith('ai-log-') && (
+                <button
+                  type="button"
+                  className="menu-item danger"
+                  role="menuitem"
+                  onClick={async () => {
+                    const target = ctxMenu.entry;
+                    setCtxMenu(null);
+                    const ok = await askConfirm({
+                      title: tr('Move this note to Trash? You can restore it from Trash.'),
+                      confirmLabel: tr('Move to Trash'),
+                      danger: true,
+                    });
+                    if (ok) void softDelete(target.objectId);
+                  }}
+                >
+                  <Trash2 size={14} /> {tr('Move to Trash')}
+                </button>
+              )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
