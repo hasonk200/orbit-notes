@@ -20,23 +20,24 @@ export interface RowRange {
 }
 
 /** Use resting boxes, not animated DOM bounds: a stationary pointer must not toggle the slot. */
-export function projectTypeDrag(boxes: readonly RowRange[], from: number, delta: number) {
+export function projectTypeDrag(boxes: readonly RowRange[], from: number, delta: number, lastSlot?: number) {
   const source = boxes[from];
   const last = boxes[boxes.length - 1];
   const y = Math.max(boxes[0].top - source.top, Math.min(delta, last.top + last.height - source.top - source.height));
-  let slot = from;
-  if (y > 0) {
-    while (slot + 1 < boxes.length) {
-      const next = boxes[slot + 1];
-      if (source.top + source.height + y < next.top + next.height / 2) break;
-      slot++;
-    }
-  } else if (y < 0) {
-    while (slot > 0) {
-      const prev = boxes[slot - 1];
-      if (source.top + y > prev.top + prev.height / 2) break;
-      slot--;
-    }
+  const middle = (i: number) => boxes[i].top + boxes[i].height / 2;
+  // Three pixels of hysteresis let a hand wobble at a midpoint without making the row flicker.
+  const band = (i: number) => lastSlot == null ? 0 : Math.min(3, boxes[i].height / 6);
+  let slot = lastSlot ?? from;
+  if (y >= 0) {
+    slot = Math.max(slot, from);
+    const edge = source.top + source.height + y;
+    while (slot > from && edge < middle(slot) - band(slot)) slot--;
+    while (slot + 1 < boxes.length && edge >= middle(slot + 1) + band(slot + 1)) slot++;
+  } else {
+    slot = Math.min(slot, from);
+    const edge = source.top + y;
+    while (slot < from && edge > middle(slot) + band(slot)) slot++;
+    while (slot > 0 && edge <= middle(slot - 1) - band(slot - 1)) slot--;
   }
   const offsets = boxes.map((_, i) => i === from ? y
     : from < i && i <= slot ? -source.height

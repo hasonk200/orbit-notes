@@ -3368,21 +3368,45 @@ span.olink-card {
 }
 .sb-type-group {
   position: relative;
+  z-index: 1;
 }
 .sb-type-group > .nav-item,
 .sb-type-group .sb-col-item > .nav-item {
   width: 100%;
 }
+/* A press shouldn't visibly shrink the row just before it turns into a shadow. */
+.sb-type-group > .nav-item:active {
+  transform: none;
+}
 .sb-type-list.is-dragging .sb-type-group {
-  transition: transform 150ms cubic-bezier(.2, .75, .25, 1);
+  transform: translate3d(0, var(--type-slide, 0px), 0);
+  transition: transform 145ms var(--ease-out);
 }
-.sb-type-list.is-dragging .sb-type-group.is-dragged {
-  z-index: 1;
-  transition: none; /* the held row tracks the pointer, without easing behind it */
-  background: var(--surface);
+.sb-type-list.is-dragging .sb-type-group.is-held {
+  opacity: 0;
+  pointer-events: none;
+}
+.sb-type-list.is-dragging .nav-item:not(.active):hover {
+  background: transparent;
+  color: var(--text-2);
+}
+.sb-type-list.is-dragging .nav-item .nav-icon {
+  transform: none;
+}
+.sb-type-shadow {
+  position: absolute;
+  inset: 0 4px auto;
+  height: 32px;
   border-radius: 8px;
-  box-shadow: var(--shadow);
+  pointer-events: none;
+  opacity: 0;
+  filter: blur(1px);
+  /* A soft, translucent silhouette only: no cloned row content, border or card fill. */
+  background: linear-gradient(to bottom, transparent,
+    color-mix(in srgb, var(--text-2) 7%, transparent) 20%,
+    color-mix(in srgb, var(--text-2) 18%, transparent) 78%, transparent);
 }
+.sb-type-list.is-dragging .sb-type-shadow { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
   .sb-type-list.is-dragging .sb-type-group { transition: none; }
 }

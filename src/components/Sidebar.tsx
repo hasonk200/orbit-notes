@@ -162,16 +162,15 @@ export function Sidebar() {
             <Plus size={14} />
           </button>
         </div>
-        <div ref={sorter.listRef} className={`sb-type-list${sorter.motion ? ' is-dragging' : ''}`} onClickCapture={sorter.onClickCapture}>
-        {sorter.order.map((id, i) => {
+        <div ref={sorter.listRef} className="sb-type-list" onClickCapture={sorter.onClickCapture}>
+        {sorter.order.map((id) => {
           const t = visibleById.get(id)!;
           const cols = space === 'me' ? collections.filter((c) => c.typeId === id) : [];
           return (
             <div
               key={t.id}
               data-type-id={t.id}
-              className={`sb-type-group${sorter.motion?.id === id ? ' is-dragged' : ''}`}
-              style={sorter.motion ? { transform: `translateY(${sorter.motion.offsets[i]}px)` } : undefined}
+              className="sb-type-group"
               title={tr('Drag to reorder')}
               onPointerDown={(e) => sorter.onPointerDown(e, t.id)}
             >
@@ -200,6 +199,7 @@ export function Sidebar() {
             </div>
           );
         })}
+          <div ref={sorter.shadowRef} className="sb-type-shadow" aria-hidden="true" />
         </div>
       </div>
 

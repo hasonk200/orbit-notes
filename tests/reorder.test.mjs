@@ -80,3 +80,12 @@ test('for all slots the preview gap and saved order agree, retaining hidden type
     }
   }
 });
+test('tiny pointer wobbles at the slot edge do not flicker; intentional reversals still work', () => {
+  const rows = boxes([32, 32, 32, 32]);
+  let last = 1;
+  for (const [dy, target] of [[18, 1], [19, 2], [16, 2], [13, 2], [12, 1], [-18, 1], [-19, 0], [-15, 0], [-12, 1], [90, 3], [-90, 0]]) {
+    const { slot } = projectTypeDrag(rows, 1, dy, last);
+    assert.equal(slot, target, `pointer at ${dy} from slot ${last}`);
+    last = slot;
+  }
+});
