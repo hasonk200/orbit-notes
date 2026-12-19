@@ -204,7 +204,8 @@ export function CalendarBlockView({
   const configured = q.source === 'type' ? Boolean(activeType) : Boolean(tag);
   const writableField = useMemo(() => writableDateField(q, activeType), [q, activeType]);
   const isMovableType = Boolean(activeType && activeType.id !== 'daily' && activeType.id !== AI_LOG_TYPE);
-  const canAcceptTypeDrop = Boolean(editable && configured && q.source === 'type' && isMovableType && (writableField || !q.field || q.field === 'note'));
+  // Only a real date field can be written: `dailyDate` belongs to daily notes and AI logs, never to other notes.
+  const canAcceptTypeDrop = Boolean(editable && configured && q.source === 'type' && isMovableType && writableField);
   const canQuickCreate = canAcceptTypeDrop;
   const canDropAny = Boolean(editable && (canAcceptTypeDrop || (q.source === 'tag' && writableField)));
 
@@ -254,20 +255,15 @@ export function CalendarBlockView({
   };
 
   const assignObjectToDay = async (objectId: string, targetIso: string) => {
-    if (!editable || q.source !== 'type' || !activeType) return;
+    if (!editable || q.source !== 'type' || !activeType || !writableField) return;
     if (objectId.startsWith('daily-') || objectId.startsWith('ai-log-')) return;
-    if (writableField) {
-      await setProp(objectId, writableField, targetIso);
-    } else if (!q.field || q.field === 'note') {
-      await saveObject(objectId, { dailyDate: targetIso });
-    }
+    await setProp(objectId, writableField, targetIso);
   };
 
   const createOnDay = async (iso: string, e: React.MouseEvent) => {
     if (!canQuickCreate || !activeType) return;
-    const obj = writableField
-      ? await createObject(activeType.id, { props: { [writableField]: iso } })
-      : await createObject(activeType.id, { dailyDate: iso });
+    if (!writableField) return;
+    const obj = await createObject(activeType.id, { props: { [writableField]: iso } });
     open(`${objPath(obj.id)}?new=1`, e);
   };
 
@@ -275,11 +271,7 @@ export function CalendarBlockView({
     if (!editable || entry.date === targetIso) return;
     if (q.source === 'type') {
       const key = entry.fieldKey ?? writableField;
-      if (key) {
-        await setProp(entry.objectId, key, targetIso);
-      } else if (!entry.objectId.startsWith('daily-') && !entry.objectId.startsWith('ai-log-')) {
-        await saveObject(entry.objectId, { dailyDate: targetIso });
-      }
+      if (key) await setProp(entry.objectId, key, targetIso);
       return;
     }
     const key = entry.fieldKey ?? writableField;
@@ -295,9 +287,6 @@ export function CalendarBlockView({
     if (!editable) return;
     if (q.source === 'type') {
       if (entry.fieldKey) await setProp(entry.objectId, entry.fieldKey, null);
-      else if (!entry.objectId.startsWith('daily-') && !entry.objectId.startsWith('ai-log-')) {
-        await saveObject(entry.objectId, { dailyDate: null });
-      }
       return;
     }
     if (q.source === 'tag' && activeType && entry.path && entry.fieldKey) {

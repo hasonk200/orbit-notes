@@ -6,6 +6,12 @@ import { useData } from '../../store/dataStore';
 import { typeLabel } from '../../lib/typeLabels';
 import { getT } from '../../store/uiStore';
 
+/** A type's display name (translated for built-in types), for text and Markdown copies of a calendar block. */
+export function calendarTypeName(typeId: string): string | undefined {
+  const t = useData.getState().types.find((x) => x.id === typeId);
+  return t ? typeLabel(t, getT()) : undefined;
+}
+
 const DEFAULT_QUERY: CalendarQuery = { source: 'type', type: '', field: '' };
 
 function normalizeQuery(raw: unknown): CalendarQuery {
@@ -65,11 +71,7 @@ export const CalendarBlock = Node.create({
   renderText({ node }) {
     const q = normalizeQuery(node.attrs.query);
     if (q.source === 'tag' && q.tag) return `📅 #${q.tag}`;
-    if (q.source === 'type' && q.type) {
-      const types = useData.getState().types;
-      const t = types.find((x) => x.id === q.type);
-      return `📅 ${t ? typeLabel(t, getT()) : q.type}`;
-    }
+    if (q.source === 'type' && q.type) return `📅 ${calendarTypeName(q.type) ?? q.type}`;
     return '';
   },
   addNodeView() {

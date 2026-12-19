@@ -1027,6 +1027,7 @@ export const zhHans: Record<string, string> = {
   "Restore and merge": "还原并合并",
   "New linked note": "添加关联笔记",
   "Create a linked note above, or type [[ in any note to connect it here.": "点上方添加关联笔记，或在任何笔记输入 [[ 链接这里。",
+  "Calendar block": "日历块",
   "Month view of a type or tag": "用月历显示某个类型或标签",
   "Calendar: pick a type or tag": "日历：选一个类型或标签",
   "Source": "来源",

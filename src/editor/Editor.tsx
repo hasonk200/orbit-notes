@@ -21,6 +21,7 @@ import { DateRef } from './extensions/DateRef';
 import { Outliner, zoomTo, zoomTrail, type ZoomCrumb } from './extensions/Outliner';
 import { LiveSearch } from './extensions/LiveSearch';
 import { CalendarBlock } from './extensions/CalendarBlock';
+import { draggedLinkIn, endLinkDrag } from './linkDrag';
 import { onJump, takeJump } from './jump';
 import { editorBlurred, editorFocused } from '../mobile/activeEditor';
 import { registerNoteEditor } from './noteEditors';
@@ -482,6 +483,10 @@ export function RichEditor({
                 ? view.state.tr.insert(pos, paraType.create(null, inlineNodes))
                 : null;
             if (!tr) return false;
+            // A pill dragged within this note moves: drop the original (positions mapped past the insert).
+            const source = draggedLinkIn(view, objectId);
+            if (source) tr.delete(tr.mapping.map(source.from), tr.mapping.map(source.to));
+            endLinkDrag();
             view.dispatch(tr);
             return true;
           } catch {

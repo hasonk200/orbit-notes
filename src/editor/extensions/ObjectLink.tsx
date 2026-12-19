@@ -12,6 +12,7 @@ import { displayTitle, useData, useObject } from '../../store/dataStore';
 import { objPath, useOpen } from '../../store/pane';
 import { createObject, softDelete } from '../../db/indexers';
 import { askConfirm } from '../../components/ConfirmDialog';
+import { endLinkDrag, startLinkDrag } from '../linkDrag';
 import { firstText } from '../../lib/content';
 import { runItem, suggestRender, type SuggestItem } from '../suggestStore';
 import { LinkPreview } from '../../components/LinkPreview';
@@ -53,13 +54,21 @@ function ObjectLinkView({ node, updateAttributes, selected, editor, getPos }: Re
     if (!el || gone) return;
     const onDragStart = (e: DragEvent) => {
       e.stopPropagation();
+      const pos = typeof getPos === 'function' ? getPos() : undefined;
+      if (typeof pos === 'number' && editor.isEditable) startLinkDrag(editor.view, pos, node.nodeSize, id);
       e.dataTransfer?.setData('application/x-orbit-object', id);
       if (objTypeId) e.dataTransfer?.setData(`application/x-orbit-type-${objTypeId.toLowerCase()}`, '1');
       if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
     };
+    // Cleared after the drop handler has run (dragend fires after drop).
+    const onDragEnd = () => window.setTimeout(endLinkDrag, 0);
     el.addEventListener('dragstart', onDragStart, true);
-    return () => el.removeEventListener('dragstart', onDragStart, true);
-  }, [id, gone, objTypeId]);
+    el.addEventListener('dragend', onDragEnd);
+    return () => {
+      el.removeEventListener('dragstart', onDragStart, true);
+      el.removeEventListener('dragend', onDragEnd);
+    };
+  }, [id, gone, objTypeId, editor, getPos, node.nodeSize]);
 
   const enter = () => {
     window.clearTimeout(timer.current);

@@ -851,7 +851,7 @@ function serializeBlock(node: JSONContent): string {
     case 'calendarBlock': {
       const q = node.attrs?.query;
       if (q?.source === 'tag' && q.tag) return `📅 #${q.tag}`;
-      if (q?.source === 'type' && q.type) return `📅 ${q.type}`;
+      if (q?.source === 'type' && q.type) return `📅 ${typeNameOf?.(String(q.type)) || q.type}`;
       return '';
     }
     default:
@@ -859,8 +859,26 @@ function serializeBlock(node: JSONContent): string {
   }
 }
 
+/** Names a calendar block's type while `blocksToMarkdown` runs (the type list lives in the app, not here). */
+let typeNameOf: ((typeId: string) => string | undefined) | undefined;
+
+export interface BlocksToMarkdownOptions {
+  /** Shows a type-sourced calendar block by the type's name instead of its id. */
+  typeName?: (typeId: string) => string | undefined;
+}
+
 /** Serialize Orbit editor block nodes back into clean Markdown. */
-export function blocksToMarkdown(blocks: JSONContent[]): string {
+export function blocksToMarkdown(blocks: JSONContent[], opts: BlocksToMarkdownOptions = {}): string {
+  const outer = typeNameOf;
+  typeNameOf = opts.typeName ?? outer;
+  try {
+    return serializeBlocks(blocks);
+  } finally {
+    typeNameOf = outer;
+  }
+}
+
+function serializeBlocks(blocks: JSONContent[]): string {
   if (!blocks.length) return '';
   const out: string[] = [];
   for (let i = 0; i < blocks.length; i++) {

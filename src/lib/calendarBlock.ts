@@ -100,16 +100,17 @@ export function writableDateField(query: CalendarQuery, type?: ObjType): string 
   return dateFields[0]?.key ?? null;
 }
 
-/** Whether dragging this entry onto another day can update its date field (or dailyDate for types without date properties). */
+/**
+ * Whether dragging this entry onto another day can update a date field. Only real date fields are
+ * written: `dailyDate` belongs to daily notes and AI logs, and a note's created date can't move.
+ */
 export function canDragCalendarEntry(entry: CalendarEntry, query: CalendarQuery, type?: ObjType): boolean {
   if (query.source === 'tag') {
     return Boolean(writableDateField(query, type) && entry.isItem && entry.path);
   }
   if (!type || type.id === 'daily' || type.id === 'ai-log') return false;
   if (entry.objectId.startsWith('daily-') || entry.objectId.startsWith('ai-log-')) return false;
-  if (query.field === 'note') return true;
-  if (query.field) return Boolean(writableDateField(query, type));
-  return true;
+  return Boolean(entry.fieldKey ?? writableDateField(query, type));
 }
 
 /** Return a copy of `doc` with `fields[typeId][fieldKey]` updated (or deleted when null) on the list/task item at `path`. */
