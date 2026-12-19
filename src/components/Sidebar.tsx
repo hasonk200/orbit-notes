@@ -12,6 +12,7 @@ import { isRoutineDoneForDate, isRoutineDueOnDate, routineDateFor } from '../lib
 import { NewMenu } from './NewMenu';
 import { SyncIndicator } from './CloudSync';
 import { SpaceSwitcher } from './SpaceSwitcher';
+import { dragRegion } from './WindowControls';
 
 function NavItem({ icon, label, path, active, badge, onClick }: { icon: React.ReactNode; label: string; path?: string; active?: boolean; badge?: React.ReactNode; onClick?: (e: React.MouseEvent) => void }) {
   const open = useOpen();
@@ -91,7 +92,7 @@ export function Sidebar() {
 
   return (
     <aside className="sidebar">
-      <div className="sb-head">
+      <div className="sb-head" {...dragRegion}>
         <SpaceSwitcher />
         <button type="button" className="icon-btn" onClick={toggleSidebar} title={tr('Hide sidebar (Ctrl+\\)')}>
           <PanelLeft size={17} />

@@ -12,6 +12,7 @@ import { typeLabel } from '../lib/typeLabels';
 import { createObject } from '../db/indexers';
 import { useIsMobile } from '../mobile/useIsMobile';
 import { MobileTopBar, useHeaderSlots } from '../mobile/MobileHeader';
+import { dragRegion, WindowControls } from './WindowControls';
 
 function usePathTitle(path: string): { icon: ReactNode; title: string } {
   const tr = useT();
@@ -100,7 +101,7 @@ function TabStrip() {
   const tr = useT();
   const { tabs, active } = useTabs();
   return (
-    <div className="tab-strip">
+    <div className="tab-strip" {...dragRegion}>
       <div className="tab-list" role="tablist" aria-label={tr('Open pages')}>
         {tabs.map((t) => (
           <TabItem key={t.id} tab={t} active={t.id === active} closable={tabs.length > 1} />
@@ -128,7 +129,7 @@ function PaneTopBar() {
     mainGo?.(splitPath);
   };
   return (
-    <div className="pane-top">
+    <div className="pane-top" {...dragRegion}>
       {ctx.pane === 'main' && !sidebarOpen && (
         <button type="button" className="icon-btn" onClick={toggleSidebar} title={tr('Show sidebar (Ctrl+\\)')}>
           <PanelLeft size={16} />
@@ -143,12 +144,12 @@ function PaneTopBar() {
       {ctx.pane === 'main' ? (
         <TabStrip />
       ) : (
-        <div className="pane-title">
+        <div className="pane-title" {...dragRegion}>
           <span className="pane-title-icon">{icon}</span>
-          <span className="pane-title-text">{title}</span>
+          <span className="pane-title-text" {...dragRegion}>{title}</span>
         </div>
       )}
-      <div className="pane-top-actions">
+      <div className="pane-top-actions" {...dragRegion}>
         {ctx.pane === 'main' && (
           <>
             <button type="button" className="icon-btn mobile-quick" aria-label={tr('Search')} title={tr('Search')} onClick={() => setPalette(true)}>
@@ -178,6 +179,8 @@ function PaneTopBar() {
           </>
         )}
       </div>
+      {/* The desktop window's own buttons sit at the far right of the rightmost pane. */}
+      {(ctx.pane === 'split' || !split) && <WindowControls />}
     </div>
   );
 }

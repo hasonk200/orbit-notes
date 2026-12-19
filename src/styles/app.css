@@ -396,6 +396,39 @@ h4 {
   display: flex;
   gap: 2px;
 }
+/* Desktop app: the window has no system title bar, so the rightmost pane's top bar carries
+   minimize / maximize / close, flush with the pane's top-right corner (see WindowControls). */
+.win-controls {
+  display: flex;
+  align-self: stretch;
+  margin: 0 -8px 0 6px;
+}
+.win-btn {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  cursor: default;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.win-btn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.win-btn:active {
+  background: var(--surface-3);
+}
+.win-btn.win-close:hover {
+  background: var(--danger);
+  color: #fff;
+}
+.win-btn.win-close:active {
+  background: var(--danger);
+  color: #fff;
+  opacity: 0.85;
+}
 .pane-body {
   flex: 1;
   min-height: 0;
