@@ -310,6 +310,10 @@ export function initNative(): void {
   if (initialized || typeof window === 'undefined' || typeof document === 'undefined') return;
   initialized = true;
 
+  // The desktop window has no system title bar: the tabs sit on the window background like a
+  // browser's, with the page card below them (see `.tauri-app` in app.css and WindowControls).
+  if (isTauri()) document.documentElement.classList.add('tauri-app');
+
   if (isCapacitor()) {
     // The Android WebView draws edge to edge, under the status bar: app.css pads for it (see .capacitor-app).
     document.documentElement.classList.add('capacitor-app');
