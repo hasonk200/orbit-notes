@@ -396,12 +396,24 @@ h4 {
   display: flex;
   gap: 2px;
 }
-/* Desktop app: the window has no system title bar, so the rightmost pane's top bar carries
-   minimize / maximize / close, flush with the pane's top-right corner (see WindowControls). */
+/* Desktop app: the window has no system title bar. A slim grey strip above the page cards
+   drags the window and holds minimize / maximize / close in the top-right corner (see WindowControls). */
+.panes:has(> .win-titlebar) {
+  position: relative;
+  padding-top: 32px;
+}
+.win-titlebar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 32px;
+  display: flex;
+  justify-content: flex-end;
+}
 .win-controls {
   display: flex;
-  align-self: stretch;
-  margin: 0 -8px 0 6px;
+  height: 100%;
 }
 .win-btn {
   display: grid;

@@ -10,10 +10,20 @@ type AppWindow = Awaited<ReturnType<typeof loadWindow>>;
 const loadWindow = () => import('@tauri-apps/api/window').then((m) => m.getCurrentWindow());
 
 /**
- * Minimize, maximize/restore and close for the desktop app, whose window has no system title bar.
- * Renders nothing outside the Tauri desktop app.
+ * The desktop app's slim title strip: a grey band above the page cards that drags the window and
+ * holds minimize, maximize/restore and close at the top-right corner (the window has no system
+ * title bar). Renders nothing outside the Tauri desktop app.
  */
-export function WindowControls() {
+export function WindowTitleBar() {
+  if (!isTauri()) return null;
+  return (
+    <div className="win-titlebar" {...dragRegion}>
+      <WindowControls />
+    </div>
+  );
+}
+
+function WindowControls() {
   const tr = useT();
   const [win, setWin] = useState<AppWindow | null>(null);
   const [maximized, setMaximized] = useState(false);
