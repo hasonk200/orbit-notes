@@ -39,8 +39,8 @@ export function projectTypeDrag(boxes: readonly RowRange[], from: number, delta:
     while (slot < from && edge > middle(slot) + band(slot)) slot++;
     while (slot > 0 && edge <= middle(slot - 1) - band(slot - 1)) slot--;
   }
-  // Keep real layout (including the source) anchored. Preview the insertion boundary,
-  // not a second full-size slot that would displace a neighbour onto the source.
-  const edge = slot === from ? null : slot < from ? 'before' : 'after';
-  return { slot, shadowY: y, edge };
+  const offsets = boxes.map((_, i) => i === from ? y
+    : from < i && i <= slot ? -source.height
+    : slot <= i && i < from ? source.height : 0);
+  return { slot, offsets };
 }
