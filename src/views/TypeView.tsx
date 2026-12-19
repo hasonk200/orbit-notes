@@ -7,6 +7,7 @@ import {
   Check,
   Columns2,
   FolderPlus,
+  FolderX,
   Funnel,
   LayoutGrid,
   List,
@@ -35,6 +36,8 @@ import { Popover } from '../components/Popover';
 
 type ViewMode = 'grid' | 'list' | 'table';
 
+/** Route value for “notes in none of this type's collections”. */
+const UNFILED_COLLECTION = 'none';
 const COL_ICONS = ['📁', '⭐', '🔥', '📚', '🎯', '💡', '🗂️', '✅', '🌱', '🔖'];
 
 function readPref<T>(key: string, fallback: T): T {
@@ -101,6 +104,8 @@ export function TypeView({ typeId, collectionId }: { typeId: string; collectionI
 
   const typeCollections = useMemo(() => collections.filter((c) => c.typeId === typeId), [collections, typeId]);
   const activeCol = collectionId ? typeCollections.find((c) => c.id === collectionId) ?? null : null;
+  // `?collection=none` lists the notes that sit in none of this type's collections.
+  const unfiled = collectionId === UNFILED_COLLECTION;
 
   const allOfType = useMemo(() => objects.filter((o) => o.typeId === typeId && !o.deletedAt && spaceOf(o) === space), [objects, typeId, space]);
   const archivedCount = typeId === AI_DOC_TYPE ? allOfType.filter((o) => aiDocStatus(o) === 'Archived').length : 0;
@@ -112,11 +117,14 @@ export function TypeView({ typeId, collectionId }: { typeId: string; collectionI
     }
     return m;
   }, [allOfType]);
+  const colIds = useMemo(() => new Set(typeCollections.map((c) => c.id)), [typeCollections]);
+  const isUnfiled = (o: { collectionIds?: string[] }) => !(o.collectionIds ?? []).some((cid) => colIds.has(cid));
+  const unfiledCount = useMemo(() => allOfType.filter(isUnfiled).length, [allOfType, colIds]);
 
   const objectMap = useMemo(() => new Map(objects.map((o) => [o.id, o])), [objects]);
   const items = useMemo(() => {
     if (!type) return [];
-    let list = activeCol ? allOfType.filter((o) => o.collectionIds?.includes(activeCol.id)) : allOfType;
+    let list = activeCol ? allOfType.filter((o) => o.collectionIds?.includes(activeCol.id)) : unfiled ? allOfType.filter(isUnfiled) : allOfType;
     if (typeId === AI_DOC_TYPE && !showArchived) list = list.filter((o) => aiDocStatus(o) !== 'Archived');
     if (filterKey && filterVal.trim()) {
       const q = filterVal.trim();
@@ -142,7 +150,7 @@ export function TypeView({ typeId, collectionId }: { typeId: string; collectionI
       if (sortKey === 'daily') return (a.dailyDate ?? '').localeCompare(b.dailyDate ?? '') * mul;
       return cmp(a.props[sortKey], b.props[sortKey]);
     });
-  }, [allOfType, objectMap, type, activeCol, sort, filterKey, filterVal, tr, showArchived, typeId]);
+  }, [allOfType, objectMap, type, activeCol, unfiled, colIds, sort, filterKey, filterVal, tr, showArchived, typeId]);
 
   if (!type) return <div className="empty-state"><h2>{tr('Unknown type')}</h2></div>;
 
@@ -216,9 +224,14 @@ export function TypeView({ typeId, collectionId }: { typeId: string; collectionI
                 / {activeCol.icon || '📁'} {activeCol.name}
               </span>
             )}
+            {unfiled && <span className="col-head-sub"> / {tr('Not in a collection')}</span>}
           </h1>
           <p className="muted">
-            {activeCol ? tr('{count} in “{name}”', { count: items.length, name: activeCol.name }) : tr('{count} item(s)', { count: items.length })}
+            {activeCol
+              ? tr('{count} in “{name}”', { count: items.length, name: activeCol.name })
+              : unfiled
+                ? tr('{count} not in any collection', { count: items.length })
+                : tr('{count} item(s)', { count: items.length })}
           </p>
         </div>
         <div className="spacer" />
@@ -275,7 +288,7 @@ export function TypeView({ typeId, collectionId }: { typeId: string; collectionI
 
       {typeId !== 'daily' && (
         <div className="collections-bar">
-          <button type="button" className={`col-pill${!activeCol ? ' active' : ''}`} onClick={(e) => open(`/type/${typeId}`, e)}>
+          <button type="button" className={`col-pill${!activeCol && !unfiled ? ' active' : ''}`} onClick={(e) => open(`/type/${typeId}`, e)}>
             {tr('All')} <span className="count">{allOfType.length}</span>
           </button>
           {typeCollections.map((c) => (
@@ -288,6 +301,16 @@ export function TypeView({ typeId, collectionId }: { typeId: string; collectionI
               <span>{c.icon || '📁'}</span> {c.name} <span className="count">{colCounts.get(c.id) ?? 0}</span>
             </button>
           ))}
+          {typeCollections.length > 0 && (
+            <button
+              type="button"
+              className={`col-pill col-unfiled${unfiled ? ' active' : ''}`}
+              title={tr('Notes that are in none of these collections')}
+              onClick={(e) => open(`/type/${typeId}?collection=${UNFILED_COLLECTION}`, e)}
+            >
+              <FolderX size={13} /> {tr('Not in a collection')} <span className="count">{unfiledCount}</span>
+            </button>
+          )}
           <button ref={addColBtn} type="button" className="col-pill col-add" onClick={() => setAddingCol((v) => !v)}>
             <FolderPlus size={13} /> {tr('New collection')}
           </button>

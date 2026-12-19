@@ -275,6 +275,19 @@ export async function createCollection(typeId: string, name: string, icon?: stri
   return col;
 }
 
+/** Save a new sidebar order for object types: `ids` is every type id, first to last. */
+export async function reorderTypes(ids: readonly string[]) {
+  await db.transaction('rw', db.types, async () => {
+    const now = Date.now();
+    const types = await db.types.bulkGet([...ids]);
+    const changed: ObjType[] = [];
+    types.forEach((t, order) => {
+      if (t && t.order !== order) changed.push({ ...t, order, updatedAt: Math.max(now, (t.updatedAt ?? 0) + 1) });
+    });
+    if (changed.length) await db.types.bulkPut(changed);
+  });
+}
+
 export async function updateCollection(id: string, patch: Partial<Pick<CollectionRec, 'name' | 'icon' | 'color' | 'order'>>) {
   await db.collections.where('id').equals(id).filter((c) => !c.deletedAt).modify((c) => {
     Object.assign(c, patch, { updatedAt: Math.max(Date.now(), (c.updatedAt ?? c.createdAt) + 1) });

@@ -1744,6 +1744,85 @@ span.olink-card {
   border-radius: 10px;
   display: block;
 }
+.blob-image-frame {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+}
+.blob-image-frame[style] img {
+  width: 100%;
+}
+.blob-image-handle {
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 44px;
+  max-height: 60%;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  cursor: ew-resize;
+  opacity: 0;
+  transition: opacity 0.12s;
+  touch-action: none;
+}
+.blob-image-handle.left {
+  left: 6px;
+}
+.blob-image-handle.right {
+  right: 6px;
+}
+.blob-image-frame:hover .blob-image-handle,
+.blob-image.is-selected .blob-image-handle,
+.blob-image.is-resizing .blob-image-handle {
+  opacity: 1;
+}
+.blob-image-size-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.blob-image-sizes {
+  display: inline-flex;
+  gap: 2px;
+  margin-top: 6px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.blob-image-sizes button {
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  padding: 3px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.blob-image-sizes button:hover {
+  background: var(--surface-2);
+}
+.blob-image-sizes button.active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+@media (hover: none) {
+  .blob-image.is-selected .blob-image-handle {
+    width: 12px;
+  }
+}
 .blob-image-loading {
   padding: 30px;
   border-radius: 10px;
@@ -3280,6 +3359,39 @@ span.olink-card {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+/* ---------- Sidebar: drag object types to reorder ---------- */
+.sb-type-group {
+  position: relative;
+}
+.sb-type-list.is-dragging .sb-type-group {
+  cursor: grabbing;
+}
+.sb-type-group.is-dragged {
+  opacity: 0.45;
+}
+.sb-type-group.drop-before::before,
+.sb-type-group.drop-after::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.sb-type-group.drop-before::before {
+  top: -1px;
+}
+.sb-type-group.drop-after::after {
+  bottom: -1px;
+}
+body.is-sorting,
+body.is-sorting * {
+  cursor: grabbing !important;
+  user-select: none !important;
 }
 
 /* ---------- Collections UI ---------- */
@@ -9044,6 +9156,15 @@ body.is-marquee-selecting * {
 }
 .cal-editor-label {
   color: var(--muted);
+}
+.cal-editor-hint {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
 }
 .cal-block .month-grid {
   border-left: 0;

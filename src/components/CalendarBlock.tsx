@@ -56,6 +56,7 @@ function CalendarEditor({
   dateFields: readonly PropertyDef[];
 }) {
   const tr = useT();
+  const setTypeEditor = useUI((s) => s.setTypeEditor);
   const listId = useMemo(() => 'cal-tags-' + Math.random().toString(36).slice(2), []);
   const typeOptions = useMemo(
     () => [
@@ -137,6 +138,14 @@ function CalendarEditor({
           options={fieldOptions}
         />
       </label>
+      {query.source === 'type' && activeType && dateFields.length === 0 && activeType.id !== 'daily' && activeType.id !== AI_LOG_TYPE && (
+        <div className="cal-editor-hint">
+          <span>{tr('{type} has no date field yet, so notes sit on the day they were created. Add one (for example “Shift day”) and pick it here.', { type: typeLabel(activeType, tr) })}</span>
+          <button type="button" className="btn small" onClick={() => setTypeEditor(activeType.id)}>
+            <Plus size={14} /> {tr('Add a date field')}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
