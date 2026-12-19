@@ -1038,4 +1038,5 @@ export const zhHans: Record<string, string> = {
   "Nothing in this month yet.": "这个月还没有项目。",
   "Add existing": "加入现有笔记",
   "Nothing else to add.": "没有其他可加入的项目。",
+  "Choose a type…": "选择类型…",
 };

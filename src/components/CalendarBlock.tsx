@@ -57,7 +57,7 @@ function CalendarEditor({
   const listId = useMemo(() => 'cal-tags-' + Math.random().toString(36).slice(2), []);
   const typeOptions = useMemo(
     () => [
-      { value: '', label: tr('Calendar: pick a type or tag') },
+      { value: '', label: tr('Choose a type…') },
       ...types.map((t) => ({ value: t.id, label: `${t.icon} ${typeLabel(t, tr)}` })),
     ],
     [types, tr],
@@ -317,9 +317,7 @@ export function CalendarBlockView({
         <CalendarEditor query={q} onChange={change} types={nonAiTypes} tags={allTags} activeType={activeType} dateFields={dateFields} />
       )}
 
-      {configured && (
-        <>
-          <div className="month-grid cal-block-grid">
+      <div className="month-grid cal-block-grid">
             {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => (
               <div key={d} className="month-dow" style={{ color: `var(--wd-${i})` }}>
                 {isChinese(tr.language) ? dateLabel(new Date(2024, 0, 7 + i), tr, 'EEEEEE') : d}
@@ -423,7 +421,7 @@ export function CalendarBlockView({
               );
             })}
           </div>
-          {monthCount === 0 && (
+          {configured && monthCount === 0 && (
             <div className="empty-inline center cal-block-empty">
               <strong>{tr('Nothing in this month yet.')}</strong>
             </div>
@@ -499,8 +497,6 @@ export function CalendarBlockView({
               )}
             </div>
           )}
-        </>
-      )}
     </div>
   );
 }
