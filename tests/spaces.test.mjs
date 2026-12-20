@@ -44,14 +44,14 @@ test('filters notes and tasks by space; trashed notes are left out', () => {
   assert.deepEqual(spaces.tasksInSpace(tasks, objMap, 'ai').map((t) => t.id), ['t2']);
 });
 
-test('my space lists the same types as before; the AI workspace lists its own types first', () => {
+test('each space lists its eligible types in the saved registry order', () => {
   const before = BUILTIN_TYPES.filter((t) => t.space !== 'ai').map((t) => t.id);
   assert.deepEqual(before, ['page', 'daily', 'person', 'project', 'book', 'idea', 'meeting']);
   assert.deepEqual(spaces.typesForSpace(BUILTIN_TYPES, [], 'me').map((t) => t.id), before);
-  assert.deepEqual(spaces.typesForSpace(BUILTIN_TYPES, [], 'ai').map((t) => t.id), ['ai-log', 'ai-doc', 'page']);
+  assert.deepEqual(spaces.typesForSpace(BUILTIN_TYPES, [], 'ai').map((t) => t.id), ['page', 'ai-log', 'ai-doc']);
   const objects = [note('p', { typeId: 'person', space: 'ai' }), note('b', { typeId: 'book' })];
-  assert.deepEqual(spaces.typesForSpace(BUILTIN_TYPES, objects, 'ai').map((t) => t.id), ['ai-log', 'ai-doc', 'page', 'person']);
-  assert.deepEqual(spaces.creatableTypes(BUILTIN_TYPES, [], 'ai').map((t) => t.id), ['ai-doc', 'page']);
+  assert.deepEqual(spaces.typesForSpace(BUILTIN_TYPES, objects, 'ai').map((t) => t.id), ['page', 'person', 'ai-log', 'ai-doc']);
+  assert.deepEqual(spaces.creatableTypes(BUILTIN_TYPES, [], 'ai').map((t) => t.id), ['page', 'ai-doc']);
   assert.ok(!spaces.creatableTypes(BUILTIN_TYPES, [], 'me').some((t) => t.id === 'daily' || t.space === 'ai'));
 });
 

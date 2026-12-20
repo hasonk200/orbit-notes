@@ -625,6 +625,19 @@ h4 {
 .menu {
   min-width: 220px;
 }
+.type-create-menu {
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+}
+.type-manager-row {
+  display: flex;
+  align-items: center;
+}
+.type-manager-row > .menu-item {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .menu-label {
   padding: 6px 9px 4px;
   font-size: 12px;

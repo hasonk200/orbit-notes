@@ -1,19 +1,21 @@
 import { typeLabel } from '../../lib/typeLabels';
 import { includesText, normalizeText } from '../../lib/search';
-import { getT, useT } from '../../store/uiStore';
+import { getT, MANAGE_TYPES, useT, useUI } from '../../store/uiStore';
 import { mergeAttributes, Node } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
 import { PluginKey } from '@tiptap/pm/state';
-import Suggestion from '@tiptap/suggestion';
+import Suggestion, { exitSuggestion } from '@tiptap/suggestion';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ExternalLink, Trash2, Unlink } from 'lucide-react';
 import { displayTitle, useData, useObject } from '../../store/dataStore';
 import { objPath, useOpen } from '../../store/pane';
-import { createObject, softDelete } from '../../db/indexers';
+import { createObject, getOrCreateDayNote, softDelete } from '../../db/indexers';
 import { askConfirm } from '../../components/ConfirmDialog';
 import { endLinkDrag, startLinkDrag } from '../linkDrag';
 import { firstText } from '../../lib/content';
+import { todayISO } from '../../lib/dates';
+import { isDayType, typesForSpace } from '../../lib/spaces';
 import { runItem, suggestRender, type SuggestItem } from '../suggestStore';
 import { LinkPreview } from '../../components/LinkPreview';
 
@@ -198,10 +200,13 @@ function ObjectLinkView({ node, updateAttributes, selected, editor, getPos }: Re
   );
 }
 
-const linkItems = async ({ query }: { query: string }): Promise<SuggestItem[]> => {
+const objectLinkKey = new PluginKey('objectLinkSuggest');
+
+const linkItems = ({ query }: { query: string }): SuggestItem[] => {
   const tr = getT();
   const q = normalizeText(query.trim());
   const { objects, types } = useData.getState();
+  const space = useUI.getState().space;
   const typeOf = new Map(types.map((t) => [t.id, t]));
   const matches = objects
     .filter((o) => !o.deletedAt && includesText(displayTitle(o, tr), q))
@@ -231,20 +236,47 @@ const linkItems = async ({ query }: { query: string }): Promise<SuggestItem[]> =
   if (q) {
     const exact = objects.some((o) => !o.deletedAt && normalizeText(displayTitle(o, tr)) === q);
     if (!exact) {
-      for (const t of types.filter((t) => t.id !== 'daily').slice(0, 6)) {
+      // Match the sidebar's active space, saved order and names, even past the sixth item.
+      // Day types link to today's singleton; never manufacture an arbitrary named daily note.
+      for (const t of typesForSpace(types, objects, space)) {
+        const day = isDayType(t.id);
         items.push({
           key: 'new-' + t.id,
-          label: tr('New {type}: “{title}”', { type: typeLabel(t, tr), title: query.trim() }),
+          label: day ? typeLabel(t, tr) : tr('New {type}: “{title}”', { type: typeLabel(t, tr), title: query.trim() }),
+          hint: day ? tr(space === 'ai' ? 'Today’s AI log' : 'Today’s note') : undefined,
           icon: t.icon,
           section: 'Create',
           run: (editor, range) => {
-            void createObject(t.id, { title: query.trim() }).then((o) => insert(o.id)(editor, range));
+            const note = day ? getOrCreateDayNote(todayISO(), space) : createObject(t.id, { title: query.trim(), space });
+            void note.then((o) => insert(o.id)(editor, range));
           },
         });
       }
+      items.push({
+        key: 'manage-object-types',
+        label: tr('Edit type'),
+        icon: '⚙',
+        section: 'Object Types',
+        run: (editor) => {
+          // Keep the text being entered; managing a type is not inserting an object link.
+          exitSuggestion(editor.view, objectLinkKey);
+          useUI.getState().setTypeEditor(MANAGE_TYPES);
+        },
+      });
     }
   }
   return items;
+};
+
+const watchLinkItems = (query: string, publish: (items: SuggestItem[]) => void) => {
+  const refresh = () => publish(linkItems({ query }));
+  const data = useData.subscribe((s, prev) => {
+    if (s.types !== prev.types || s.objects !== prev.objects) refresh();
+  });
+  const ui = useUI.subscribe((s, prev) => {
+    if (s.space !== prev.space || s.language !== prev.language) refresh();
+  });
+  return () => { data(); ui(); };
 };
 
 export const ObjectLink = Node.create({
@@ -283,12 +315,12 @@ export const ObjectLink = Node.create({
     return [
       Suggestion<SuggestItem, SuggestItem>({
         editor: this.editor,
-        pluginKey: new PluginKey('objectLinkSuggest'),
+        pluginKey: objectLinkKey,
         char: '[[',
         allowSpaces: true,
         allowedPrefixes: null,
         items: linkItems,
-        render: suggestRender('Link an object'),
+        render: suggestRender('Link an object', watchLinkItems),
         command: runItem,
       }),
     ];

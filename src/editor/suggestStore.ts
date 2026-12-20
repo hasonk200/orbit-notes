@@ -24,24 +24,42 @@ interface SuggestState {
 export const useSuggest = create<SuggestState>(() => ({ open: false, items: [], index: 0, rect: null, title: '', select: null }));
 
 /** Shared render() for every suggestion trigger. The popup itself is <SuggestPopup/>. */
-export function suggestRender(title: string): SuggestionOptions<SuggestItem, SuggestItem>['render'] {
+type WatchItems = (query: string, publish: (items: SuggestItem[]) => void) => () => void;
+export function suggestRender(title: string, watchItems?: WatchItems): SuggestionOptions<SuggestItem, SuggestItem>['render'] {
   return () => {
+    let unsubscribe: (() => void) | undefined;
+    let select: SuggestState['select'] = null;
     const sync = (p: SuggestionProps<SuggestItem, SuggestItem>, reset: boolean) => {
       const rect = p.clientRect?.() ?? null;
       const prev = useSuggest.getState();
+      unsubscribe?.();
+      select = (item) => p.command(item);
       useSuggest.setState({
         open: true,
         items: p.items,
         index: reset ? 0 : Math.min(prev.index, Math.max(0, p.items.length - 1)),
         rect,
         title,
-        select: (item) => p.command(item),
+        select,
+      });
+      // A registry edit in another pane/tab must reach an already-open menu without
+      // the user typing another character. Keep keyboard focus on the same record by ID.
+      unsubscribe = watchItems?.(p.query, (items) => {
+        const s = useSuggest.getState();
+        if (!s.open || s.select !== select) return;
+        const key = s.items[s.index]?.key;
+        const sameItem = items.findIndex((it) => it.key === key);
+        useSuggest.setState({ items, index: sameItem >= 0 ? sameItem : Math.min(s.index, Math.max(0, items.length - 1)) });
       });
     };
     return {
       onStart: (p) => sync(p, true),
       onUpdate: (p) => sync(p, true),
-      onExit: () => useSuggest.setState({ open: false, items: [], select: null }),
+      onExit: () => {
+        unsubscribe?.();
+        unsubscribe = undefined;
+        if (useSuggest.getState().select === select) useSuggest.setState({ open: false, items: [], select: null });
+      },
       onKeyDown: ({ event }: SuggestionKeyDownProps) => {
         const s = useSuggest.getState();
         if (!s.open || isComposing(event)) return false;
