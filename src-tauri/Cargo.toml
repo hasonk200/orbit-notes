@@ -1,6 +1,6 @@
 [package]
 name = "orbit-notes"
-version = "0.5.13"
+version = "0.5.14"
 description = "Orbit Notes desktop app"
 authors = ["Orbit"]
 edition = "2021"
