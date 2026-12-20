@@ -218,3 +218,65 @@ test('sync recreates a reset WebDAV file without losing local data or overwritin
   assert.equal(file, '');
   assert.equal(await db.objects.count(), 3);
 });
+
+test('empty Trash only deletes the confirmed workspace, even if a trashed note was moved', async () => {
+  for (const id of ['a', 'b', 'c']) await softDelete(id);
+  const [a,b,c] = await db.objects.bulkGet(['a', 'b', 'c']);
+  await db.objects.update('a', { space: 'ai' });
+  await db.objects.update('c', { space: 'ai' });
+  assert.equal(await deletePermanently(a.id, a.deletedAt, 'me'), 0);
+  assert.equal(await emptyTrash([a, b].map(({id, deletedAt}) => ({ id, deletedAt, expectedSpace: 'me' }))), 1);
+  assert.equal((await db.objects.get('a')).space, 'ai');
+  assert.equal(await db.objects.get('b'), undefined);
+  assert.ok((await db.objects.get('c')).deletedAt);
+  assert.equal(await deletePermanently(c.id, c.deletedAt, 'ai'), 1);
+});
+
+test('next 7 days uses local dates, excludes a full week away and separates all overdue tasks', async () => {
+  const { agendaGroups } = await load('lib/agenda');
+  const { calendarProjectScope } = await load('lib/calendarBlock');
+  const objects = [note('a'), { ...note('p'), typeId:'project' }, { ...note('q'), typeId:'project' }, { ...note('gone'), deletedAt: 1 }];
+  const map = new Map(objects.map((o) => [o.id, o]));
+  const mk = (id, due, extra = {}) => ({ id, text: id, objectId:'a', due, ...extra });
+  const overdue = Array.from({length: 15}, (_, i) => mk('old'+i, '2026-12-27'));
+  const rows = [...overdue, mk('today','2026-12-28'), mk('tomorrow','2026-12-29'),
+    mk('last','2027-01-03'), mk('tooLate','2027-01-04'), mk('closed','2026-12-29',{done:true}),
+    mk('blank','2026-12-29',{text:'  '}), mk('deleted','2026-12-30',{objectId:'gone'}),
+    mk('otherProject','2026-12-31',{contextId:'q'}), mk('missing',null)];
+  const scope = calendarProjectScope('p', objects, [{fromId:'a',toId:'p'}]);
+  const res = agendaGroups(rows, map, '2026-12-28', scope);
+  assert.deepEqual(res.next.map(t=>t.id), ['today','tomorrow','last']);
+  assert.equal(res.overdue.length, 15);
+  assert.equal(agendaGroups(rows, map, '2026-12-28').next.length,4);
+});
+
+test('paginating ranked search keeps its order and full count in either workspace', async () => {
+  const { scopedResults } = await load('lib/search');
+  const hits = Array.from({length: 31}, (_, i) => ({id: 'n'+i}));
+  const objects = new Map(hits.map((h,i)=>[h.id, {space:i%3===2?'ai':'me'}]));
+  const first = scopedResults(hits, objects, 'me',12), second = scopedResults(hits, objects,'me',24);
+  assert.equal(first.matches,21); assert.equal(first.elsewhere,10);
+  assert.deepEqual(first.visible, second.visible.slice(0,12));
+  assert.deepEqual(second.visible,hits.filter((_,i)=>i%3!==2));
+  assert.equal(scopedResults(hits, objects, 'all',24).matches,31);
+});
+
+test('opening the diary with an active project does not create unrelated notes; workspace choices are independent', async (t) => {
+  const { useUI } = await load('store/uiStore');
+  const { prepareDiaryNavigation } = await load('db/indexers');
+  const original = useUI.getState();
+  t.after(() => useUI.setState({ space: original.space, calendarProjects: original.calendarProjects }));
+  useUI.setState({ space: 'me' });
+  useUI.getState().setCalendarProject('me','p');
+  await prepareDiaryNavigation('2026-12-20');
+  assert.equal(await db.objects.get('daily-2026-12-20'), undefined);
+  useUI.setState({ space: 'ai' });
+  assert.equal(useUI.getState().calendarProjects.ai,'');
+  await prepareDiaryNavigation('2026-12-20');
+  assert.ok(await db.objects.get('ai-log-2026-12-20'));
+  assert.equal(useUI.getState().calendarProjects.me,'p');
+  useUI.getState().setCalendarProject('me','');
+  useUI.setState({ space: 'me' });
+  await prepareDiaryNavigation('2026-12-20');
+  assert.ok(await db.objects.get('daily-2026-12-20'));
+});

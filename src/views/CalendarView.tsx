@@ -1,13 +1,15 @@
 import { useT, useUI } from '../store/uiStore';
 import { askConfirm } from '../components/ConfirmDialog';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { calendarContextMatches, calendarProjectOptions, calendarProjectScope, type CalendarProjectScope } from '../lib/calendarBlock';
+import { MenuSelect } from '../components/MenuSelect';
 import { BellRing, CalendarCheck, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Check, CirclePlus, Clock, Link2, Pin, PinOff, Plus, Trash } from 'lucide-react';
 import { addDays, addMonths, endOfMonth, endOfWeek, getWeek, isSameMonth, isValid, startOfMonth, startOfWeek } from 'date-fns';
 import type { Obj, ObjType, TaskRec } from '../db/schema';
 import { getOrCreateDayNote, softDelete } from '../db/indexers';
-import { displayTitle, togglePinned, useData, useObjMap, useSpaceRoutines, useSpaceTasks, useTypeMap } from '../store/dataStore';
+import { displayTitle, togglePinned, useData, useObjMap, useSpaceObjects, useSpaceRoutines, useSpaceTasks, useTypeMap } from '../store/dataStore';
 import { AI_LOG_TYPE, spaceOf } from '../lib/spaces';
-import { objPath, useOpen, usePane } from '../store/pane';
+import { exactObjectPath, objPath, useOpen, usePane } from '../store/pane';
 import { dailyTitle, dateLabel, fromISODate, logicalDay, toISODate, todayISO } from '../lib/dates';
 import { formatRoutineCadence, isRoutineDoneForDate, isRoutineDueOnDate, isRoutineScheduledOnDate, routineDateFor, toggleRoutine } from '../lib/routines';
 import { RoutineReminderChip } from '../components/RoutineReminderChip';
@@ -36,13 +38,14 @@ const MODES: [CalMode, string][] = [
 ];
 
 interface CalIndex {
+  scope: CalendarProjectScope;
   daily: Map<string, Obj>;
   created: Map<string, Obj[]>;
   dated: Map<string, { obj: Obj; prop: string; fieldId: string }[]>;
   due: Map<string, TaskRec[]>;
 }
 
-function useCalIndex(): CalIndex {
+function useCalIndex(scope: CalendarProjectScope): CalIndex {
   const tr = useT();
   const objects = useData((s) => s.objects);
   const tasks = useSpaceTasks();
@@ -63,7 +66,7 @@ function useCalIndex(): CalIndex {
       else m.set(k, [v]);
     };
     for (const o of objects) {
-      if (o.deletedAt || spaceOf(o) !== space) continue;
+      if (o.deletedAt || spaceOf(o) !== space || (scope && !scope.noteIds.has(o.id))) continue;
       if (o.typeId === dayType && o.dailyDate) {
         daily.set(o.dailyDate, o);
         continue;
@@ -75,13 +78,13 @@ function useCalIndex(): CalIndex {
       }
     }
     for (const t of tasks) {
-      if (!t.due) continue;
+      if (!t.due || !calendarContextMatches(scope, t.contextId || t.objectId)) continue;
       const src = objMap.get(t.objectId);
       if (!src || src.deletedAt) continue;
       push(due, t.due, t);
     }
-    return { daily, created, dated, due };
-  }, [objects, tasks, typeMap, objMap, tr, space, dayType, dayStartHour]);
+    return { daily, created, dated, due, scope };
+  }, [objects, tasks, typeMap, objMap, tr, space, dayType, dayStartHour, scope]);
 }
 
 const weekdayColor = (d: Date) => `var(--wd-${d.getDay()})`;
@@ -114,6 +117,12 @@ function AddDailyButton({ iso }: { iso: string }) {
   );
 }
 
+// In a project view, link to the exact diary instead of exposing an editable mixed-project page.
+function ScopedDayNote({ note }: { note: Obj }) {
+  const tr = useT(), open = useOpen();
+  return <button className="chip" type="button" onClick={(e) => open(exactObjectPath(note.id), e)}>📅 {displayTitle(note, tr)}</button>;
+}
+
 function DayExtras({ iso, idx, typeMap }: { iso: string; idx: CalIndex; typeMap: Map<string, ObjType> }) {
   const tr = useT();
   const open = useOpen();
@@ -128,12 +137,18 @@ function DayExtras({ iso, idx, typeMap }: { iso: string; idx: CalIndex; typeMap:
           {obj.icon || typeMap.get(obj.typeId)?.icon} {displayTitle(obj, tr)} <span className="muted">· {prop}</span>
         </button>
       ))}
-      {due.length > 0 && (
+      {idx.scope && due.map((task) => <button type="button" className="chip" key={task.id}
+        onClick={(e) => open(exactObjectPath(task.objectId), e)}>{task.done ? '☑' : '☐'} {task.text}</button>)}
+      {idx.scope && created.filter((o) => !dated.some(({ obj }) => obj.id === o.id)).map((o) =>
+        <button type="button" className="chip" key={o.id} onClick={(e) => open(exactObjectPath(o.id), e)}>
+          {o.icon || typeMap.get(o.typeId)?.icon} {displayTitle(o, tr)}
+        </button>)}
+      {!idx.scope && due.length > 0 && (
         <span className="chip plain">
           ✓ {tr('{done}/{total} due tasks completed', { done: due.filter((t) => t.done).length, total: due.length })}
         </span>
       )}
-      {created.length > 0 && <span className="chip plain">✦ {tr('{count} created', { count: created.length })}</span>}
+      {!idx.scope && created.length > 0 && <span className="chip plain">✦ {tr('{count} created', { count: created.length })}</span>}
     </div>
   );
 }
@@ -160,8 +175,8 @@ function DayDetail({ iso, idx, tab: shownTab, onTab, hideTabs }: { iso: string; 
       iso === today
         ? routines.filter((r) => isRoutineDueOnDate(r, iso, today))
         : routines.filter((r) => isRoutineScheduledOnDate(r, iso) || Boolean(r.completions?.[iso]));
-    return list.sort((a, b) => Number(isRoutineDoneForDate(a, routineDateFor(a, iso))) - Number(isRoutineDoneForDate(b, routineDateFor(b, iso))));
-  }, [routines, iso, today]);
+    return list.filter((r) => calendarContextMatches(idx.scope, r.contextId)).sort((a, b) => Number(isRoutineDoneForDate(a, routineDateFor(a, iso))) - Number(isRoutineDoneForDate(b, routineDateFor(b, iso))));
+  }, [routines, iso, today, idx.scope]);
   const tabs: [DayTab, string, number | null][] = [
     ['all', tr('All'), null],
     ['note', tr(isAi ? 'AI log' : 'Daily note'), null],
@@ -180,7 +195,7 @@ function DayDetail({ iso, idx, tab: shownTab, onTab, hideTabs }: { iso: string; 
             {n ? <span className="tab-count">{n}</span> : null}
           </button>
         ))}
-        {note && showNote && (
+        {note && showNote && !idx.scope && (
           <>
             <div className="spacer" />
             <UndoRedoButtons objectId={note.id} />
@@ -188,7 +203,9 @@ function DayDetail({ iso, idx, tab: shownTab, onTab, hideTabs }: { iso: string; 
         )}
       </div>
       )}
-      {showNote && (note ? (
+      {idx.scope && !note && !created.length && !dated.length && !due.length && !dayRoutines.length &&
+        <p className="muted small">{tr('No items for this project on this day.')}</p>}
+      {showNote && (idx.scope ? (note ? <ScopedDayNote note={note} /> : null) : note ? (
         <div className="day-note">
           <ObjectEditor key={note.id} obj={note} placeholder={tr(isAi ? 'AI apps record each piece of work here. You can write here too.' : 'What’s on your mind today? Type / for commands, [[ to link, @ for dates')} />
           <AiNotesPanel obj={note} />
@@ -281,7 +298,10 @@ function MonthView({ month, idx, onPickDay, onPickMonth }: { month: Date; idx: C
   }, [month]);
   const today = todayISO();
   const isAi = useUI((s) => s.space) === 'ai';
-  const noteCount = days.filter((d) => isSameMonth(d, month) && idx.daily.has(toISODate(d))).length;
+  const monthHasItems = days.some((d) => {
+    const iso = toISODate(d);
+    return isSameMonth(d, month) && (idx.daily.has(iso) || (idx.scope && (idx.created.has(iso) || idx.dated.has(iso) || idx.due.has(iso))));
+  });
   return (
     <div className="month-view">
       <div className="month-strip">
@@ -302,8 +322,10 @@ function MonthView({ month, idx, onPickDay, onPickMonth }: { month: Date; idx: C
           const note = idx.daily.get(iso);
           const dated = idx.dated.get(iso) ?? [];
           const due = idx.due.get(iso) ?? [];
+          const created = idx.scope ? (idx.created.get(iso) ?? []).filter((o) => !dated.some(({ obj }) => obj.id === o.id)) : [];
           const items = [
             ...dated.map(({ obj, fieldId }) => ({ key: 'o' + obj.id + fieldId, label: displayTitle(obj, tr), icon: obj.icon || typeMap.get(obj.typeId)?.icon, color: typeMap.get(obj.typeId)?.color, id: obj.id, done: false })),
+            ...created.map((obj) => ({ key: 'c' + obj.id, label: displayTitle(obj, tr), icon: obj.icon || typeMap.get(obj.typeId)?.icon, color: typeMap.get(obj.typeId)?.color, id: obj.id, done: false })),
             ...due.map((t) => ({ key: 't' + t.id, label: t.text || tr('Task'), icon: t.done ? '☑' : '☐', color: undefined, id: objMap.get(t.objectId)?.id ?? '', done: t.done })),
           ];
           return (
@@ -320,7 +342,7 @@ function MonthView({ month, idx, onPickDay, onPickMonth }: { month: Date; idx: C
                   style={{ ['--type-color' as any]: it.color }}
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (it.id) open(objPath(it.id), e);
+                    if (it.id) open(idx.scope ? exactObjectPath(it.id) : objPath(it.id), e);
                   }}
                 >
                   <span>{it.icon}</span> {it.label}
@@ -331,10 +353,10 @@ function MonthView({ month, idx, onPickDay, onPickMonth }: { month: Date; idx: C
           );
         })}
       </div>
-      {noteCount === 0 && (
+      {!monthHasItems && (
         <div className="empty-inline center">
-          <strong>{tr(isAi ? 'No AI logs for this month yet.' : 'No daily notes for this month yet.')}</strong>
-          <span>{tr(isAi ? 'AI apps start the day’s log when they record their work.' : 'Click any day to open it and add a daily note.')}</span>
+          <strong>{tr(idx.scope ? 'No items for this project this month.' : isAi ? 'No AI logs for this month yet.' : 'No daily notes for this month yet.')}</strong>
+          {!idx.scope && <span>{tr(isAi ? 'AI apps start the day’s log when they record their work.' : 'Click any day to open it and add a daily note.')}</span>}
         </div>
       )}
     </div>
@@ -342,7 +364,7 @@ function MonthView({ month, idx, onPickDay, onPickMonth }: { month: Date; idx: C
 }
 
 /** The phone calendar: a week strip, then the chosen day; the switch and "⋯" live in the floating bar. */
-function MobileDay({ date, idx, set }: { date: string; idx: CalIndex; set: (m: CalMode, iso: string) => void }) {
+function MobileDay({ date, idx, set, picker }: { date: string; idx: CalIndex; picker: ReactNode; set: (m: CalMode, iso: string) => void }) {
   const tr = useT();
   const pinned = useData((s) => s.pinned);
   const [tab, setTab] = useState<DayTab>('all');
@@ -411,8 +433,9 @@ function MobileDay({ date, idx, set }: { date: string; idx: CalIndex; set: (m: C
         </div>
       )}
       <div className="m-day-body">
+        {picker}
         <DayDetail key={date} iso={date} idx={idx} tab={tab} onTab={setTab} hideTabs />
-        {tab === 'all' && <UpcomingTasks />}
+        {tab === 'all' && <UpcomingTasks scope={idx.scope} />}
       </div>
     </div>
   );
@@ -422,7 +445,16 @@ export function CalendarView({ mode, date: requestedDate }: { mode: CalMode; dat
   const tr = useT();
   useUI((s) => s.dayStartHour);
   const { replace } = usePane();
-  const idx = useCalIndex();
+  const space = useUI((s) => s.space);
+  const projectId = useUI((s) => s.calendarProjects[space]);
+  const setProject = useUI((s) => s.setCalendarProject);
+  const objects = useSpaceObjects(), links = useData((s) => s.links);
+  const scope = useMemo(() => calendarProjectScope(projectId, objects, links), [projectId, objects, links]);
+  const options = useMemo(() => calendarProjectOptions(objects, projectId, (o) => displayTitle(o, tr),
+    tr('All projects'), tr('Unavailable project')), [projectId, objects, tr]);
+  const picker = <MenuSelect className="diary-project" label={tr('Project')} value={projectId}
+    options={options} onChange={(id) => setProject(space, id)} />;
+  const idx = useCalIndex(scope);
   const typeMap = useTypeMap();
   const safeMode: CalMode = MODES.some(([m]) => m === mode) ? mode : 'day';
   const parsedDate = fromISODate(requestedDate);
@@ -438,7 +470,7 @@ export function CalendarView({ mode, date: requestedDate }: { mode: CalMode; dat
   const mobile = useIsMobile();
 
   // Phones show one day at a time (with a week strip); the month grid stays available from the ⋯ menu.
-  if (mobile && safeMode !== 'month') return <MobileDay date={date} idx={idx} set={set} />;
+  if (mobile && safeMode !== 'month') return <MobileDay date={date} idx={idx} set={set} picker={picker} />;
 
   let range: string[] = [];
   if (safeMode === 'three') range = [-1, 0, 1].map((i) => toISODate(addDays(d, i)));
@@ -450,7 +482,7 @@ export function CalendarView({ mode, date: requestedDate }: { mode: CalMode; dat
   return (
     <div className="cal">
       <div className="cal-bar">
-        <div className="cal-label">{dateLabel(d, tr, 'MMM yyyy', 'yyyy年M月')}</div>
+        <div className="cal-heading"><div className="cal-label">{dateLabel(d, tr, 'MMM yyyy', 'yyyy年M月')}</div>{picker}</div>
         <div className="segmented">
           {MODES.map(([m, label]) => (
             <button key={m} type="button" className={m === safeMode ? 'active' : ''} onClick={() => set(m, date)}>
@@ -478,7 +510,7 @@ export function CalendarView({ mode, date: requestedDate }: { mode: CalMode; dat
           </div>
           <aside className="cal-day-aside">
             <MiniCalendar selected={date} onSelect={(iso) => set('day', iso)} marks={marks} />
-            <UpcomingTasks />
+            <UpcomingTasks scope={idx.scope} />
           </aside>
         </div>
       )}
@@ -492,7 +524,10 @@ export function CalendarView({ mode, date: requestedDate }: { mode: CalMode; dat
                 <button type="button" className="day-head-btn" onClick={() => set('day', iso)}>
                   <DayHeader iso={iso} size="md" />
                 </button>
-                {note ? (
+                {idx.scope ? (
+                  note ? <ScopedDayNote note={note} /> : !idx.created.has(iso) && !idx.dated.has(iso) && !idx.due.has(iso)
+                    ? <p className="muted small">{tr('No items for this project on this day.')}</p> : null
+                ) : note ? (
                   <div className="day-note compact">
                     <ObjectEditor key={note.id} obj={note} placeholder={tr('Write…')} />
                   </div>

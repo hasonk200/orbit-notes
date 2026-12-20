@@ -38,6 +38,12 @@ function readSpace(): Space {
   }
 }
 
+// Each workspace remembers its own main-calendar choice on this device, independently of note blocks.
+function readCalendarProject(space: Space): string {
+  try { return typeof localStorage !== 'undefined' ? localStorage.getItem('orbit-diary-project-' + space) || '' : ''; }
+  catch { return ''; }
+}
+
 /** The AI workspace has its own accent colour, so you can tell at a glance where you are. */
 export function applySpace(space: Space) {
   const root = document.documentElement;
@@ -83,6 +89,8 @@ interface UIState {
   /** Hours after midnight that still count as the day before (0–6, this device only). */
   dayStartHour: number;
   space: Space;
+  calendarProjects: Record<Space, string>;
+  setCalendarProject: (space: Space, id: string) => void;
   split: SplitState | null;
   typeEditor: TypeEditorTarget; // type id, 'new', or the management picker
   newMenuOpen: boolean;
@@ -114,6 +122,14 @@ export const useUI = create<UIState>((set, get) => ({
   language: readLanguage(),
   dayStartHour: getDayStartHour(),
   space: readSpace(),
+  calendarProjects: { me: readCalendarProject('me'), ai: readCalendarProject('ai') },
+  setCalendarProject: (space, id) => {
+    try {
+      const key = 'orbit-diary-project-' + space;
+      if (id) localStorage.setItem(key, id); else localStorage.removeItem(key);
+    } catch { /* usable for this session even if storage is unavailable */ }
+    set((s) => ({ calendarProjects: { ...s.calendarProjects, [space]: id } }));
+  },
   split: null,
   typeEditor: null,
   newMenuOpen: false,

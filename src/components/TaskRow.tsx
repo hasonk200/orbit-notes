@@ -4,6 +4,7 @@ import type { TaskRec, TaskStatus } from '../db/schema';
 import { deleteTask, undoDeleteTask, updateTask } from '../db/indexers';
 import { displayTitle, useObject, useTypeMap } from '../store/dataStore';
 import { objPath, useOpen } from '../store/pane';
+import { TaskTitleInput } from './TaskTitleInput';
 import { useT } from '../store/uiStore';
 import { shortDate, todayISO } from '../lib/dates';
 import type { Translate } from '../lib/i18n';
@@ -43,7 +44,6 @@ export function TaskRow({
     });
 
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(task.text);
   const [statusOpen, setStatusOpen] = useState(false);
   const statusRef = useRef<HTMLButtonElement>(null);
 
@@ -57,11 +57,10 @@ export function TaskRow({
     void updateTask(task.id, { priority: NEXT_PRIO[task.priority ?? ''] ?? null });
   };
 
-  const commitTitle = () => {
+  const commitTitle = (value: string) => {
     setEditing(false);
-    const trimmed = draft.trim();
+    const trimmed = value.trim();
     if (trimmed && trimmed !== task.text) void updateTask(task.id, { text: trimmed });
-    else setDraft(task.text);
   };
 
   return (
@@ -76,27 +75,11 @@ export function TaskRow({
       </label>
       <div className="task-row-main">
         {editing ? (
-          <input
-            className="tcard-edit"
-            autoFocus
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={commitTitle}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') commitTitle();
-              if (e.key === 'Escape') {
-                setDraft(task.text);
-                setEditing(false);
-              }
-            }}
-          />
+          <TaskTitleInput initialValue={task.text} onCommit={commitTitle} onCancel={() => setEditing(false)} />
         ) : (
           <div
             className="task-row-text"
-            onDoubleClick={() => {
-              setDraft(task.text);
-              setEditing(true);
-            }}
+            onDoubleClick={() => setEditing(true)}
             title={tr('Double-click to edit')}
           >
             {task.text || <span className="muted">{tr('Empty task')}</span>}

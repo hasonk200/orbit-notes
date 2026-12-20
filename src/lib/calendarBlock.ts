@@ -26,6 +26,23 @@ export function calendarProjectScope(projectId: string | undefined, objects: rea
   return { project, noteIds, projectIds: new Set(projects.map((o) => o.id)) };
 }
 
+export type CalendarProjectScope = ReturnType<typeof calendarProjectScope>;
+
+/** Shared choices for embedded calendars and the main diary. Keep an unavailable ID explicit. */
+export function calendarProjectOptions(objects: readonly Obj[], id: string | undefined, titleOf: (o: Obj) => string, all: string, unavailable: string) {
+  const projects = objects.filter((o) => !o.deletedAt && o.typeId === 'project')
+    .map((o) => ({ value: o.id, label: titleOf(o) }))
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+  return [{ value: '', label: all }, ...(id && !projects.some((p) => p.value === id) ? [{ value: id, label: unavailable }] : []), ...projects];
+}
+
+/** An explicit task/routine context takes precedence over the note where the task was written. */
+export function calendarContextMatches(scope: CalendarProjectScope, ownerId: string | null | undefined) {
+  if (!scope) return true;
+  if (!scope.project || !ownerId) return false;
+  return scope.projectIds.has(ownerId) ? scope.project.id === ownerId : scope.noteIds.has(ownerId);
+}
+
 type ProjectScope = NonNullable<ReturnType<typeof calendarProjectScope>>;
 
 /** For a tagged row, an explicit project on the row or diary section beats the enclosing note. */

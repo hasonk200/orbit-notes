@@ -5,7 +5,7 @@ import { ArrowLeftRight, Columns2, ImagePlus, LayoutDashboard, Link2, Lock, Lock
 import { relativeTime } from '../lib/dates';
 import { isComposing } from '../lib/keyboard';
 import { togglePinned, useData, useObject } from '../store/dataStore';
-import { objPath, useOpen, usePane } from '../store/pane';
+import { exactObjectPath, useOpen, usePane } from '../store/pane';
 import { moveToSpace, restoreObject, saveObject, setNotePrivate, softDelete } from '../db/indexers';
 import { isPrivate } from '../lib/privacy';
 import { AI_DOC_TYPE, aiDocStatus, otherSpace, spaceOf } from '../lib/spaces';
@@ -274,7 +274,7 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
             {pinned ? <PinOff size={16} /> : <Pin size={16} />}
           </button>
           {pane === 'main' && (
-            <button type="button" className="icon-btn" title={tr('Open in split view')} onClick={() => open(objPath(obj.id), null, { split: true })}>
+            <button type="button" className="icon-btn" title={tr('Open in split view')} onClick={() => open(exactObjectPath(obj.id), null, { split: true })}>
               <Columns2 size={16} />
             </button>
           )}

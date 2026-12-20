@@ -1,34 +1,39 @@
-import { useMemo } from 'react';
-import { addDays } from 'date-fns';
+import { useMemo, useState } from 'react';
+import { agendaGroups } from '../lib/agenda';
+import type { CalendarProjectScope } from '../lib/calendarBlock';
+import type { TaskRec } from '../db/schema';
 import { useT, useUI } from '../store/uiStore';
 import { useData, useObjMap, useSpaceTasks } from '../store/dataStore';
 import { AI_LOG_TYPE, spaceOf } from '../lib/spaces';
-import { toISODate, todayDate, todayISO } from '../lib/dates';
+import { todayISO } from '../lib/dates';
 import { useOpen } from '../store/pane';
 import { useIsMobile } from '../mobile/useIsMobile';
 import { MiniCalendar } from './MiniCalendar';
 import { TaskRow } from './TaskRow';
 
 /** The next week's open tasks and to-dos, as shown beside the diary and the task pages. */
-export function UpcomingTasks() {
+export function UpcomingTasks({ scope = null }: { scope?: CalendarProjectScope } = {}) {
   const tr = useT();
   useUI((s) => s.dayStartHour);
   const tasks = useSpaceTasks();
   const objMap = useObjMap();
   const today = todayISO();
-  const week = toISODate(addDays(todayDate(), 7));
-  const list = tasks
-    .filter((t) => !t.done && t.due && t.due <= week && t.text.trim() && objMap.has(t.objectId) && !objMap.get(t.objectId)?.deletedAt)
-    .sort((a, b) => (a.due! < b.due! ? -1 : 1))
-    .slice(0, 8);
+  const { next, overdue } = useMemo(() => agendaGroups(tasks, objMap, today, scope), [tasks, objMap, today, scope]);
+  const [more, setMore] = useState(false);
+  const [past, setPast] = useState(false);
+  const row = (t: TaskRec) => <TaskRow key={t.id} task={t} showKindBadge showStatus={false} />;
   return (
     <div className="upcoming">
       <h4>{tr('Next 7 days')}</h4>
-      {list.length === 0 && <p className="muted small">{tr('Nothing due. Enjoy the calm.')}</p>}
-      {list.map((t) => (
-        <TaskRow key={t.id} task={t} showKindBadge showStatus={false} />
-      ))}
-      {list.some((t) => t.due! < today) && <p className="muted small">{tr('Includes overdue tasks.')}</p>}
+      {next.length === 0 && <p className="muted small">{tr('Nothing due in the next 7 days.')}</p>}
+      {(more ? next : next.slice(0, 8)).map(row)}
+      {next.length > 8 && <button type="button" className="btn-ghost small" aria-expanded={more} onClick={() => setMore(!more)}>
+        {more ? tr('Show fewer') : tr('Show all {count} tasks', { count: next.length })}
+      </button>}
+      {overdue.length > 0 && <details className="agenda-overdue" open={past} onToggle={(e) => setPast(e.currentTarget.open)}>
+        <summary>{tr('Overdue ({count})', { count: overdue.length })}</summary>
+        {past && overdue.map(row)}
+      </details>}
     </div>
   );
 }

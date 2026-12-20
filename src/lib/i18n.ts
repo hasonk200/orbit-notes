@@ -9,6 +9,18 @@ type Values = Record<string, string | number>;
 export type Translate = ((message: string, values?: Values) => string) & { language: Language };
 
 export const zhHant: Record<string, string> = {
+  "Show {more} more results ({shown} of {total})": "再顯示 {more} 個結果（已顯示 {shown}／{total}）",
+  "Show all {count} tasks": "顯示全部 {count} 項待辦",
+  "Nothing due in the next 7 days.": "未來 7 天沒有到期待辦。",
+  "Overdue ({count})": "已逾期（{count}）",
+  "No items for this project on this day.": "這個專案在這天沒有項目。",
+  "No items for this project this month.": "這個專案在這個月沒有項目。",
+  "Both spaces": "兩個空間",
+  "Trash scope": "垃圾桶範圍",
+  "Empty Trash: {space}": "清空垃圾桶：{space}",
+  "Empty Trash: {space}?": "清空「{space}」的垃圾桶？",
+  "Delete {count} permanently": "永久刪除 {count} 個物件",
+  "{space}: {count}": "{space}：{count}",
   "Mark as done": "標記為完成",
   "Mark as not done": "標記為未完成",
   "Make this line a to-do": "把這一行變成待辦",
