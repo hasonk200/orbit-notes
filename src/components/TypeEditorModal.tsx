@@ -5,8 +5,11 @@ import { normalizeTagName } from '../lib/supertags';
 import { useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash, X } from 'lucide-react';
 import { db, uid, type JSONContent, type ObjType, type PropertyDef, type PropertyKind } from '../db/schema';
-import { convertType, reindexAll } from '../db/indexers';
-import { useData } from '../store/dataStore';
+import { convertType, reindexAll, reorderTypes } from '../db/indexers';
+import { useData, useSpaceTypes } from '../store/dataStore';
+import { spaceMark } from '../lib/spaces';
+import { reorderVisible } from '../lib/reorder';
+import { showToast } from './Toast';
 import { useT, useUI } from '../store/uiStore';
 import { RichEditor } from '../editor/Editor';
 import { emptyDoc } from '../lib/content';
@@ -31,17 +34,62 @@ const slug = (s: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '') || 'prop';
 
+/** Invoked from Create; edits the very same registry as the sidebar, not a menu preference. */
+export function TypeManager() {
+  const tr = useT();
+  const setTypeEditor = useUI((s) => s.setTypeEditor);
+  const all = useData((s) => s.types);
+  const types = useSpaceTypes();
+  const [saving, setSaving] = useState(false);
+  const moveType = async (id: string, boundary: number) => {
+    setSaving(true);
+    try {
+      await reorderTypes(reorderVisible(all.map((t) => t.id), types.map((t) => t.id), id, boundary));
+    } catch {
+      showToast({ message: tr('Couldn’t save your edits. Try again before leaving.') });
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Modal onClose={() => setTypeEditor(null)} label={tr('Object Types')} className="type-editor">
+      <div className="modal-head">
+        <h2>{tr('Object Types')}</h2>
+        <button type="button" className="icon-btn" onClick={() => setTypeEditor(null)} aria-label={tr('Close')}><X size={18} /></button>
+      </div>
+      <div className="modal-body">
+        {types.map((t, i) => {
+          const label = typeLabel(t, tr);
+          return (
+            <div className="type-manager-row" key={t.id}>
+              <button type="button" className="menu-item" onClick={() => setTypeEditor(t.id)} title={tr('Edit {type}', { type: label })}>
+                <span className="menu-type-icon" style={{ ['--type-color' as string]: t.color }}>{t.icon}</span>{label}
+              </button>
+              <button type="button" className="icon-btn" disabled={saving || i === 0} aria-label={label + ' · ' + tr('Move up')} onClick={() => void moveType(t.id, i - 1)}><ArrowUp size={15} /></button>
+              <button type="button" className="icon-btn" disabled={saving || i === types.length - 1} aria-label={label + ' · ' + tr('Move down')} onClick={() => void moveType(t.id, i + 2)}><ArrowDown size={15} /></button>
+            </div>
+          );
+        })}
+      </div>
+      <div className="modal-foot">
+        <button type="button" className="btn" onClick={() => setTypeEditor('new')}><Plus size={14} />{tr('New object type…')}</button>
+      </div>
+    </Modal>
+  );
+}
+
 export function TypeEditorModal({ typeId }: { typeId: string }) {
   const tr = useT();
   const types = useData((s) => s.types);
   const objects = useData((s) => s.objects);
   const setTypeEditor = useUI((s) => s.setTypeEditor);
+  const space = useUI((s) => s.space);
   const existing = typeId === 'new' ? undefined : types.find((t) => t.id === typeId);
   const [draft, setDraft] = useState<ObjType>(
     () =>
       existing
         ? JSON.parse(JSON.stringify(existing))
-        : { id: '', name: '', icon: '✨', color: COLORS[Math.floor(Math.random() * COLORS.length)], properties: [], defaultTemplate: null, order: types.length },
+        : { id: '', name: '', icon: '✨', color: COLORS[Math.floor(Math.random() * COLORS.length)], properties: [], defaultTemplate: null, order: 0, ...spaceMark(space) },
   );
   const [useTemplate, setUseTemplate] = useState(!!existing?.defaultTemplate);
   const template = useRef<JSONContent>(existing?.defaultTemplate ?? emptyDoc());
@@ -92,8 +140,17 @@ export function TypeEditorModal({ typeId }: { typeId: string }) {
     const tag = normalizeTagName(draft.tag ?? '') || null;
     if (tag && types.some((t) => t.id !== existing?.id && t.tag === tag)) return setErr(tr('Another type already uses #{tag}.', { tag }));
     const id = existing?.id ?? `${slug(name)}-${uid().slice(0, 6)}`;
-    const next: ObjType = { ...draft, id, name, tag, properties: props, defaultTemplate: useTemplate ? template.current : null, updatedAt: Date.now() };
-    await db.types.put(next);
+    const saved = await db.transaction('rw', db.types, async () => {
+      const current = typeId === 'new' ? undefined : await db.types.get(typeId);
+      if (typeId !== 'new' && !current) return false; // Removed while this editor was open.
+      // Appending by count creates duplicate order values after deletion. A rename must also
+      // keep a reorder committed from another tab while the editor was open.
+      const order = current?.order ?? ((await db.types.orderBy('order').last())?.order ?? -1) + 1;
+      const updatedAt = Math.max(Date.now(), (current?.updatedAt ?? 0) + 1);
+      await db.types.put({ ...draft, id, name, tag, order, properties: props, defaultTemplate: useTemplate ? template.current : null, updatedAt });
+      return true;
+    });
+    if (!saved) return setErr(tr('Unknown type'));
     if (existing) await reindexAll();
     close();
   };

@@ -1,13 +1,13 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { PaneContext, type PaneCtx } from './store/pane';
-import { useT, useUI } from './store/uiStore';
+import { MANAGE_TYPES, useT, useUI } from './store/uiStore';
 import { useData } from './store/dataStore';
 import { Sidebar } from './components/Sidebar';
 import { Pane } from './components/SplitPane';
 import { CommandPalette } from './components/CommandPalette';
 import { SuggestPopup } from './components/SuggestPopup';
-import { TypeEditorModal } from './components/TypeEditorModal';
+import { TypeManager, TypeEditorModal } from './components/TypeEditorModal';
 import { BackupBanner } from './components/BackupBanner';
 import { ConfirmHost } from './components/ConfirmDialog';
 import { ToastHost } from './components/Toast';
@@ -257,7 +257,7 @@ export default function App() {
         {mobile && <MobileNav />}
         {mobile && <KeyboardToolbar />}
         {paletteOpen && <CommandPalette />}
-        {typeEditor && <TypeEditorModal key={typeEditor} typeId={typeEditor} />}
+        {typeEditor === MANAGE_TYPES ? <TypeManager /> : typeEditor && <TypeEditorModal key={typeEditor} typeId={typeEditor} />}
         <SuggestPopup />
         <BackupBanner />
         <ConfirmHost />

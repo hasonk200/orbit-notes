@@ -1,10 +1,10 @@
 import { typeLabel } from '../lib/typeLabels';
-import { Plus } from 'lucide-react';
+import { Pencil, Plus } from 'lucide-react';
 import { createObject, getOrCreateDayNote } from '../db/indexers';
 import { useSpaceTypes } from '../store/dataStore';
 import { AI_LOG_TYPE } from '../lib/spaces';
 import { objPath, useOpen } from '../store/pane';
-import { useT, useUI } from '../store/uiStore';
+import { MANAGE_TYPES, useT, useUI } from '../store/uiStore';
 import { todayISO } from '../lib/dates';
 import { Popover } from './Popover';
 
@@ -14,7 +14,7 @@ export function NewMenu({ anchor, onClose }: { anchor: HTMLElement | null; onClo
   const open = useOpen();
   const setTypeEditor = useUI((s) => s.setTypeEditor);
   return (
-    <Popover anchor={anchor} onClose={onClose} className="menu">
+    <Popover anchor={anchor} onClose={onClose} className="menu type-create-menu">
       <div className="menu-label">{tr('Create new')}</div>
       {types.map((t) => (
         <button
@@ -40,6 +40,9 @@ export function NewMenu({ anchor, onClose }: { anchor: HTMLElement | null; onClo
         </button>
       ))}
       <div className="menu-sep" />
+      <button type="button" className="menu-item" onClick={() => { onClose(); setTypeEditor(MANAGE_TYPES); }}>
+        <Pencil size={15} /> {tr('Edit type')}
+      </button>
       <button
         type="button"
         className="menu-item"

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import { createObject, getOrCreateDayNote } from '../db/indexers';
 import { displayTitle, useData } from '../store/dataStore';
-import { aiLogTitle, creatableTypes, spaceOf, typesForSpace } from '../lib/spaces';
+import { aiLogTitle, isDayType, spaceOf, typesForSpace } from '../lib/spaces';
 import { objPath, useOpen } from '../store/pane';
 import { useT, useUI } from '../store/uiStore';
 import { docText } from '../lib/content';
@@ -76,6 +76,7 @@ export function CommandPalette() {
 
   const cmds = useMemo<Cmd[]>(() => {
     const typeMap = new Map(types.map((t) => [t.id, t]));
+    const spaceTypes = typesForSpace(types, objects, space);
     const query = q.trim();
     const out: Cmd[] = [];
     const go = (path: string) => (alt: boolean) => {
@@ -122,14 +123,16 @@ export function CommandPalette() {
           },
         });
       }
-      for (const t of creatableTypes(types, objects, space)) {
+      for (const t of spaceTypes) {
+        const day = isDayType(t.id);
         out.push({
           key: 'new-' + t.id,
           icon: t.icon,
-          label: tr('New {type}: “{title}”', { type: typeLabel(t, tr), title: query }),
+          label: day ? typeLabel(t, tr) : tr('New {type}: “{title}”', { type: typeLabel(t, tr), title: query }),
+          hint: day ? tr(space === 'ai' ? 'Today’s AI log' : 'Today’s note') : undefined,
           section: tr('Create'),
           run: async (alt) => {
-            const o = await createObject(t.id, { title: query });
+            const o = day ? await getOrCreateDayNote(todayISO(), space) : await createObject(t.id, { title: query, space });
             go(objPath(o.id))(alt);
           },
         });
@@ -155,7 +158,7 @@ export function CommandPalette() {
       ['🧭', tr(space === 'ai' ? 'AI workspace home' : 'Explore'), '/home', space === 'ai' ? 'ai workspace home' : 'explore home'],
       ['🗑', tr('Trash'), '/trash', 'trash'],
       ['⚙', tr('Settings'), '/settings', 'settings'],
-      ...typesForSpace(types, objects, space).map((t): [string, string, string, string] => [
+      ...spaceTypes.map((t): [string, string, string, string] => [
         t.icon,
         tr('All {type}', { type: typeLabel(t, tr) }),
         `/type/${t.id}`,

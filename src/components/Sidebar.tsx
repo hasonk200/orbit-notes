@@ -47,8 +47,7 @@ export function Sidebar() {
   const newBtn = useRef<HTMLButtonElement>(null);
   const visibleById = useMemo(() => new Map(spaceTypes.map((t) => [t.id, t])), [spaceTypes]);
   const allIds = useMemo(() => types.map((t) => t.id), [types]);
-  // Space membership controls visibility; the saved order controls sidebar positions in either space.
-  const visibleIds = useMemo(() => allIds.filter((id) => visibleById.has(id)), [allIds, visibleById]);
+  const visibleIds = useMemo(() => spaceTypes.map((t) => t.id), [spaceTypes]);
   const sorter = useTypeReorder(visibleIds, allIds, reorderTypes, () => {
     showToast({ message: tr('Couldn’t save your edits. Try again before leaving.') });
   });

@@ -35,20 +35,20 @@ export function tasksInSpace<T extends Pick<TaskRec, 'objectId'>>(tasks: T[], ob
 }
 
 /**
- * Object types listed in a space. My space lists every type except the AI workspace's own types,
- * exactly as before. The AI workspace lists its own types first, then any other type that has notes there.
+ * The registry is already in the user's saved order. Filter it once without reordering it:
+ * the AI workspace shows its own types, Page, and shared types actually used there.
  */
 export function typesForSpace(types: ObjType[], objects: Pick<Obj, 'typeId' | 'space' | 'deletedAt'>[], space: Space): ObjType[] {
   if (space === 'me') return types.filter((t) => t.space !== 'ai');
   const used = new Set(objects.filter((o) => !o.deletedAt && spaceOf(o) === 'ai').map((o) => o.typeId));
-  const own = types.filter((t) => t.space === 'ai');
-  const others = types.filter((t) => t.space !== 'ai' && t.id !== 'daily' && (used.has(t.id) || t.id === 'page'));
-  return [...own, ...others];
+  return types.filter((t) => t.space === 'ai' || (t.id !== 'daily' && (t.id === 'page' || used.has(t.id))));
 }
 
-/** Types you can create from the New menu in a space (the day note has its own button). */
+export const isDayType = (id: string) => id === 'daily' || id === AI_LOG_TYPE;
+
+/** Ordinary named notes; surfaces with a separate Today shortcut use this subset. */
 export function creatableTypes(types: ObjType[], objects: Pick<Obj, 'typeId' | 'space' | 'deletedAt'>[], space: Space): ObjType[] {
-  return typesForSpace(types, objects, space).filter((t) => t.id !== 'daily' && t.id !== AI_LOG_TYPE);
+  return typesForSpace(types, objects, space).filter((t) => !isDayType(t.id));
 }
 
 // ---------- the AI workspace's own types ----------

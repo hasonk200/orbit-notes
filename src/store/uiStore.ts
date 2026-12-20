@@ -3,6 +3,10 @@ import { resolveLanguage, translators, type Language } from '../lib/i18n';
 import type { Space } from '../db/schema';
 import { getDayStartHour, setDayStartHour } from '../lib/dates';
 
+/** In-memory only; never collides with an imported type ID. */
+export const MANAGE_TYPES = Symbol('manage object types');
+type TypeEditorTarget = string | typeof MANAGE_TYPES | null;
+
 export type Theme = 'light' | 'dark' | 'system';
 
 function readTheme(): Theme {
@@ -80,7 +84,7 @@ interface UIState {
   dayStartHour: number;
   space: Space;
   split: SplitState | null;
-  typeEditor: string | null; // type id, or 'new'
+  typeEditor: TypeEditorTarget; // type id, 'new', or the management picker
   newMenuOpen: boolean;
   mainPath: string;
   mainGo: ((path: string) => void) | null;
@@ -97,7 +101,7 @@ interface UIState {
   splitBack: () => void;
   splitForward: () => void;
   closeSplit: () => void;
-  setTypeEditor: (id: string | null) => void;
+  setTypeEditor: (id: TypeEditorTarget) => void;
   setNewMenu: (v: boolean) => void;
 }
 
