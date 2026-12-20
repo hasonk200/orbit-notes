@@ -9186,6 +9186,15 @@ body.is-marquee-selecting * {
   padding: 0 8px;
   font-size: 12px;
 }
+.cal-project-field {
+  min-width: 0;
+  max-width: 100%;
+}
+.cal-scoped-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .cal-editor-field {
   display: flex;
   flex-direction: column;
@@ -9317,6 +9326,14 @@ body.is-marquee-selecting * {
   margin: 0;
 }
 @container (max-width: 560px) {
+  .cal-project-summary {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cal-project-separator {
+    display: none;
+  }
   .cal-block .month-cell {
     min-height: 60px;
     padding: 4px;

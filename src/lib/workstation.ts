@@ -190,12 +190,13 @@ export function workstationDiaryDays<T extends Pick<Obj, 'id' | 'typeId' | 'dail
 }
 
 /** Starter document for a new note created from a workstation, pre-linked to the project. */
-export function linkedNoteContent(projectId: string): JSONContent {
+export function linkedNoteContent(projectId: string, body?: JSONContent): JSONContent {
   return {
+    ...body,
     type: 'doc',
     content: [
       { type: 'paragraph', content: [{ type: 'objectLink', attrs: { id: projectId, display: 'inline' } }] },
-      { type: 'paragraph' },
+      ...(body?.content?.length ? body.content : [{ type: 'paragraph' }]),
     ],
   };
 }

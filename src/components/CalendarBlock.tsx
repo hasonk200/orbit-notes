@@ -5,7 +5,7 @@ import { CalendarDays, CalendarOff, ChevronLeft, ChevronRight, ExternalLink, Pen
 import type { ObjType, PropertyDef } from '../db/schema';
 import { createObject, saveObject, setProp, softDelete } from '../db/indexers';
 import { requestJump } from '../editor/jump';
-import { calendarEntries, canDragCalendarEntry, dateFieldChoices, patchItemFieldInDoc, writableDateField, type CalendarEntry, type CalendarQuery } from '../lib/calendarBlock';
+import { calendarEntries, calendarProjectScope, canDragCalendarEntry, dateFieldChoices, patchItemFieldInDoc, writableDateField, type CalendarEntry, type CalendarQuery } from '../lib/calendarBlock';
 import { dailyTitle, dateLabel, fromISODate, logicalDay, toISODate, todayISO } from '../lib/dates';
 import { isChinese } from '../lib/i18n';
 import { includesText } from '../lib/search';
@@ -17,7 +17,7 @@ import { objPath, useOpen } from '../store/pane';
 import { useT, useUI } from '../store/uiStore';
 import { useTaggedItems } from './LiveSearchTable';
 import { askConfirm } from './ConfirmDialog';
-import { MenuSelect } from './MenuSelect';
+import { MenuSelect, type MenuOption } from './MenuSelect';
 import { Popover } from './Popover';
 
 function TagInput({ value, onCommit, placeholder, list }: { value: string; onCommit: (v: string) => void; placeholder: string; list: string }) {
@@ -47,6 +47,7 @@ function CalendarEditor({
   tags,
   activeType,
   dateFields,
+  projectOptions,
 }: {
   query: CalendarQuery;
   onChange: (q: CalendarQuery) => void;
@@ -54,6 +55,7 @@ function CalendarEditor({
   tags: readonly string[];
   activeType?: ObjType;
   dateFields: readonly PropertyDef[];
+  projectOptions: MenuOption<string>[];
 }) {
   const tr = useT();
   const setTypeEditor = useUI((s) => s.setTypeEditor);
@@ -138,6 +140,19 @@ function CalendarEditor({
           options={fieldOptions}
         />
       </label>
+      <label className="cal-project-field">
+        <span>{tr('Project')}</span>
+        <MenuSelect
+          look="field"
+          label={tr('Project')}
+          value={query.projectId ?? ''}
+          onChange={(id) => {
+            const { projectId: _previous, ...rest } = query;
+            onChange(id ? { ...rest, projectId: id } : rest);
+          }}
+          options={projectOptions}
+        />
+      </label>
       {query.source === 'type' && activeType && dateFields.length === 0 && activeType.id !== 'daily' && activeType.id !== AI_LOG_TYPE && (
         <div className="cal-editor-hint">
           <span>{tr('{type} has no date field yet, so notes sit on the day they were created. Add one (for example “Shift day”) and pick it here.', { type: typeLabel(activeType, tr) })}</span>
@@ -168,6 +183,7 @@ export function CalendarBlockView({
   const objects = useActiveObjects();
   const allTypes = useData((s) => s.types);
   const items = useTaggedItems();
+  const links = useData((s) => s.links);
 
   const [local, setLocal] = useState<CalendarQuery>(query);
   useEffect(() => setLocal(query), [query]);
@@ -210,11 +226,21 @@ export function CalendarBlockView({
   const dateFields = useMemo(() => dateFieldChoices(activeType), [activeType]);
   const allTags = useMemo(() => [...new Set(items.flatMap((i) => i.tags))].sort(), [items]);
 
+  const scope = useMemo(() => calendarProjectScope(q.projectId, objects, links), [q.projectId, objects, links]);
+  const projectName = scope?.project ? displayTitle(scope.project, tr) : scope ? tr('Unavailable project') : '';
+  const projectOptions = useMemo(() => [
+    { value: '', label: tr('All projects') },
+    ...(scope && !scope.project ? [{ value: q.projectId!, label: tr('Unavailable project') }] : []),
+    ...objects.filter((o) => o.typeId === 'project')
+      .map((o) => ({ value: o.id, label: displayTitle(o, tr) }))
+      .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true })),
+  ], [objects, tr, q.projectId, scope]);
+
   const configured = q.source === 'type' ? Boolean(activeType) : Boolean(tag);
   const writableField = useMemo(() => writableDateField(q, activeType), [q, activeType]);
   const isMovableType = Boolean(activeType && activeType.id !== 'daily' && activeType.id !== AI_LOG_TYPE);
   // Only a real date field can be written: `dailyDate` belongs to daily notes and AI logs, never to other notes.
-  const canAcceptTypeDrop = Boolean(editable && configured && q.source === 'type' && isMovableType && writableField);
+  const canAcceptTypeDrop = Boolean(editable && configured && (!scope || scope.project) && q.source === 'type' && isMovableType && writableField);
   const canQuickCreate = canAcceptTypeDrop;
   const canDropAny = Boolean(editable && (canAcceptTypeDrop || (q.source === 'tag' && writableField)));
 
@@ -222,13 +248,14 @@ export function CalendarBlockView({
     () =>
       calendarEntries({
         query: q,
+        projectScope: scope,
         objects,
         types: allTypes,
         items,
         titleOf: (o) => displayTitle(o, tr),
         createdDay: (o) => toISODate(logicalDay(new Date(o.createdAt), dayStartHour)),
       }),
-    [q, objects, allTypes, items, tr, dayStartHour],
+    [q, scope, objects, allTypes, items, tr, dayStartHour],
   );
 
   const days = useMemo(() => {
@@ -265,14 +292,14 @@ export function CalendarBlockView({
 
   const assignObjectToDay = async (objectId: string, targetIso: string) => {
     if (!editable || q.source !== 'type' || !activeType || !writableField) return;
-    if (objectId.startsWith('daily-') || objectId.startsWith('ai-log-')) return;
+    if (objectId.startsWith('daily-') || objectId.startsWith('ai-log-') || (scope && !scope.noteIds.has(objectId))) return;
     await setProp(objectId, writableField, targetIso);
   };
 
   const createOnDay = async (iso: string, e: React.MouseEvent) => {
     if (!canQuickCreate || !activeType) return;
     if (!writableField) return;
-    const obj = await createObject(activeType.id, { props: { [writableField]: iso } });
+    const obj = await createObject(activeType.id, { props: { [writableField]: iso } }, { linkedProjectId: scope?.project?.id });
     open(`${objPath(obj.id)}?new=1`, e);
   };
 
@@ -326,11 +353,11 @@ export function CalendarBlockView({
     if (!canQuickCreate || !activeType || !selectedDay) return [];
     const onDay = new Set(selectedEntries.map((e) => e.objectId));
     return objects
-      .filter((o) => !o.deletedAt && o.typeId === activeType.id && !onDay.has(o.id))
+      .filter((o) => !o.deletedAt && o.typeId === activeType.id && !onDay.has(o.id) && (!scope || scope.noteIds.has(o.id)))
       .filter((o) => includesText(displayTitle(o, tr), pickQuery) || (o.title && includesText(o.title, pickQuery)))
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .slice(0, 12);
-  }, [canQuickCreate, activeType, selectedDay, selectedEntries, objects, pickQuery, tr]);
+  }, [canQuickCreate, activeType, selectedDay, selectedEntries, objects, scope, pickQuery, tr]);
 
   const toggleDay = (iso: string) => {
     setPickingExisting(false);
@@ -354,7 +381,7 @@ export function CalendarBlockView({
       <div className="ls-head cal-block-head">
         <CalendarDays size={14} />
         {configured ? (
-          <span className="ls-summary">
+          <span className={`ls-summary${projectName ? ' cal-scoped-summary' : ''}`}>
             {q.source === 'type' && activeType ? (
               <strong>
                 {activeType.icon} {typeLabel(activeType, tr)}
@@ -363,6 +390,11 @@ export function CalendarBlockView({
               <strong>#{tag}</strong>
             )}
             {fieldLabel ? <span> · {fieldLabel}</span> : null}
+            {projectName && (
+              <span className="cal-project-summary" title={tr('Project') + ': ' + projectName}>
+                <span className="cal-project-separator" aria-hidden="true"> · </span>{projectName}
+              </span>
+            )}
           </span>
         ) : (
           <span className="ls-summary muted">{tr('Calendar: pick a type or tag')}</span>
@@ -403,7 +435,7 @@ export function CalendarBlockView({
       </div>
 
       {editing && editable && onChange && (
-        <CalendarEditor query={q} onChange={change} types={nonAiTypes} tags={allTags} activeType={activeType} dateFields={dateFields} />
+        <CalendarEditor query={q} onChange={change} types={nonAiTypes} tags={allTags} activeType={activeType} dateFields={dateFields} projectOptions={projectOptions} />
       )}
 
       <div className="month-grid cal-block-grid">

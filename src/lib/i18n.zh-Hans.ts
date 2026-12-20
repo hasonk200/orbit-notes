@@ -1051,6 +1051,8 @@ export const zhHans: Record<string, string> = {
   "Calendar: pick a type or tag": "日历：选一个类型或标签",
   "Source": "来源",
   "Date field": "日期字段",
+  "All projects": "所有项目",
+  "Unavailable project": "项目已无法使用",
   "{type} has no date field yet, so notes sit on the day they were created. Add one (for example “Shift day”) and pick it here.": "“{type}”还没有日期字段，所以笔记会照创建日期排。先加一个（例如“班日”），再回来这里选它。",
   "Add a date field": "添加日期字段",
   "Automatic": "自动",

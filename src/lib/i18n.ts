@@ -1060,6 +1060,8 @@ export const zhHant: Record<string, string> = {
   "Calendar: pick a type or tag": "日曆：選一個類型或標籤",
   "Source": "來源",
   "Date field": "日期欄位",
+  "All projects": "所有專案",
+  "Unavailable project": "專案已無法使用",
   "{type} has no date field yet, so notes sit on the day they were created. Add one (for example “Shift day”) and pick it here.": "「{type}」還沒有日期欄位，所以筆記會照建立日期排。先加一個（例如「班日」），再回來這裡選它。",
   "Add a date field": "新增日期欄位",
   "Automatic": "自動",
