@@ -50,12 +50,16 @@ export function scopedResults<T extends { id: string }>(
   results: T[], objects: ReadonlyMap<string, Pick<Obj, 'space'>>, scope: Space | 'all', limit = 12,
 ) {
   let elsewhere = 0;
+  let matches = 0;
   const visible: T[] = [];
   for (const hit of results) {
     const obj = objects.get(hit.id);
     if (!obj) continue;
     if (scope !== 'all' && spaceOf(obj) !== scope) elsewhere++;
-    else if (visible.length < limit) visible.push(hit);
+    else {
+      matches++;
+      if (visible.length < limit) visible.push(hit);
+    }
   }
-  return { visible, elsewhere };
+  return { visible, elsewhere, matches };
 }

@@ -7,6 +7,7 @@ import { dateLabel, todayDate, todayISO, toISODate } from '../lib/dates';
 import { NEXT_PRIO, PRIO_MAP, resolveTaskStatus, TASK_STATUSES } from '../lib/tasks';
 import { displayTitle, useActiveObjects, useObject, useTypeMap } from '../store/dataStore';
 import { objPath, useOpen } from '../store/pane';
+import { TaskTitleInput } from './TaskTitleInput';
 import { useT } from '../store/uiStore';
 import { Popover } from './Popover';
 import { deleteTaskWithUndo } from './TaskRow';
@@ -29,7 +30,6 @@ export function TaskCard({
   const open = useOpen();
 
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(task.text);
   const [dateOpen, setDateOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [ctxOpen, setCtxOpen] = useState(false);
@@ -60,11 +60,10 @@ export function TaskCard({
     }
   };
 
-  const commitTitle = () => {
+  const commitTitle = (value: string) => {
     setEditing(false);
-    const trimmed = draft.trim();
+    const trimmed = value.trim();
     if (trimmed && trimmed !== task.text) void updateTask(task.id, { text: trimmed });
-    else setDraft(task.text);
   };
 
   const cyclePriority = () => {
@@ -108,27 +107,11 @@ export function TaskCard({
           <span className="task-box round" />
         </label>
         {editing ? (
-          <input
-            className="tcard-edit"
-            autoFocus
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={commitTitle}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') commitTitle();
-              if (e.key === 'Escape') {
-                setDraft(task.text);
-                setEditing(false);
-              }
-            }}
-          />
+          <TaskTitleInput initialValue={task.text} onCommit={commitTitle} onCancel={() => setEditing(false)} />
         ) : (
           <div
             className="tcard-title"
-            onDoubleClick={() => {
-              setDraft(task.text);
-              setEditing(true);
-            }}
+            onDoubleClick={() => setEditing(true)}
             title={tr('Double-click to edit')}
           >
             {task.text}
@@ -238,7 +221,6 @@ export function TaskCard({
           <button
             type="button"
             onClick={() => {
-              setDraft(task.text);
               setEditing(true);
               setMenuOpen(false);
             }}

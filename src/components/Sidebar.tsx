@@ -4,7 +4,7 @@ import { CircleCheck, Compass, Hash, Moon, Network, PanelLeft, Plus, Repeat, Sea
 import { displayTitle, useData, useObjMap, useSpaceRoutines, useSpaceTasks, useSpaceTypes } from '../store/dataStore';
 import { useT, useUI } from '../store/uiStore';
 import { objPath, useOpen, usePane } from '../store/pane';
-import { getOrCreateDayNote, reorderTypes } from '../db/indexers';
+import { prepareDiaryNavigation, reorderTypes } from '../db/indexers';
 import { useTypeReorder } from './useTypeReorder';
 import { showToast } from './Toast';
 import { todayDate, todayISO } from '../lib/dates';
@@ -125,7 +125,7 @@ export function Sidebar() {
           active={isCal}
           onClick={async (e) => {
             const altKey = e.altKey;
-            await getOrCreateDayNote(todayISO());
+            await prepareDiaryNavigation(todayISO());
             open(`/calendar?mode=day&date=${todayISO()}`, { altKey });
           }}
         />

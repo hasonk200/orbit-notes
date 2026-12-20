@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
-import { createObject, getOrCreateDayNote } from '../db/indexers';
+import { createObject, getOrCreateDayNote, prepareDiaryNavigation } from '../db/indexers';
 import { displayTitle, useData } from '../store/dataStore';
 import { aiLogTitle, isDayType, spaceOf, typesForSpace } from '../lib/spaces';
-import { objPath, useOpen } from '../store/pane';
+import { exactObjectPath, objPath, useOpen } from '../store/pane';
 import { useT, useUI } from '../store/uiStore';
 import { docText } from '../lib/content';
 import { buildNoteSearch, includesText, normalizeText, scopedResults } from '../lib/search';
@@ -13,6 +13,9 @@ import { dailyTitle, parseQuickDate, todayISO } from '../lib/dates';
 import { formatPropValue } from './PropertyPanel';
 import { Modal } from './Popover';
 
+type OpenKeys = { altKey?: boolean; metaKey?: boolean; ctrlKey?: boolean };
+const SEARCH_PAGE = 12;
+
 interface Cmd {
   key: string;
   icon: React.ReactNode;
@@ -20,7 +23,7 @@ interface Cmd {
   hint?: string;
   snippet?: string;
   section: string;
-  run: (alt: boolean) => void | Promise<void>;
+  run: (keys: OpenKeys) => void | Promise<void>;
 }
 
 function snippetAround(text: string, terms: string[], len = 110) {
@@ -47,6 +50,8 @@ export function CommandPalette() {
   // Search looks in the space you are in; one tap widens it to both spaces.
   const [scope, setScope] = useState<'space' | 'all'>('space');
   const [index, setIndex] = useState(0);
+  const [limit, setLimit] = useState(SEARCH_PAGE);
+  const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const close = () => setPalette(false);
 
@@ -74,17 +79,19 @@ export function CommandPalette() {
     return { search: buildNoteSearch(docs), texts, objectMap };
   }, [objects, types, tr]);
 
+  // Expanding a page or toggling the scope should not re-run full-text ranking.
+  const ranked = useMemo(() => q.trim() ? search(q.trim(), Infinity) : [], [q, search]);
   const cmds = useMemo<Cmd[]>(() => {
     const typeMap = new Map(types.map((t) => [t.id, t]));
     const spaceTypes = typesForSpace(types, objects, space);
     const query = q.trim();
     const out: Cmd[] = [];
-    const go = (path: string) => (alt: boolean) => {
+    const go = (path: string) => (keys: OpenKeys) => {
       close();
-      open(path, { altKey: alt });
+      open(path, keys);
     };
     if (query) {
-      const { visible, elsewhere } = scopedResults(search(query, Infinity), objectMap, scope === 'space' ? space : 'all');
+      const { visible, elsewhere, matches } = scopedResults(ranked, objectMap, scope === 'space' ? space : 'all', limit);
       for (const r of visible) {
         const o = objectMap.get(r.id);
         if (!o) continue;
@@ -97,7 +104,21 @@ export function CommandPalette() {
           hint: t && (otherSpace ? `${spaceOf(o) === 'ai' ? '🤖' : '🪐'} ` : '') + typeLabel(t, tr),
           snippet: snippetAround(texts.get(o.id) ?? '', r.terms),
           section: tr('Objects'),
-          run: go(objPath(o.id)),
+          run: go(exactObjectPath(o.id)),
+        });
+      }
+      if (visible.length < matches) {
+        out.push({
+          key: 'show-more-results',
+          icon: '⋯',
+          label: tr('Show {more} more results ({shown} of {total})', { more: Math.min(SEARCH_PAGE, matches - visible.length), shown: visible.length, total: matches }),
+          section: tr('Objects'),
+          run: () => {
+            setLimit(limit + SEARCH_PAGE);
+            setIndex(visible.length);
+            // The button is replaced by the next result; retain keyboard navigation.
+            inputRef.current?.focus({ preventScroll: true });
+          },
         });
       }
       if (elsewhere) {
@@ -117,9 +138,9 @@ export function CommandPalette() {
           label: space === 'ai' ? aiLogTitle(date, tr) : dailyTitle(date, tr),
           hint: tr('Open day'),
           section: tr('Jump to'),
-          run: async (alt) => {
-            await getOrCreateDayNote(date, space);
-            go(`/calendar?mode=day&date=${date}`)(alt);
+          run: async (keys) => {
+            await prepareDiaryNavigation(date);
+            go(`/calendar?mode=day&date=${date}`)(keys);
           },
         });
       }
@@ -131,9 +152,9 @@ export function CommandPalette() {
           label: day ? typeLabel(t, tr) : tr('New {type}: “{title}”', { type: typeLabel(t, tr), title: query }),
           hint: day ? tr(space === 'ai' ? 'Today’s AI log' : 'Today’s note') : undefined,
           section: tr('Create'),
-          run: async (alt) => {
+          run: async (keys) => {
             const o = day ? await getOrCreateDayNote(todayISO(), space) : await createObject(t.id, { title: query, space });
-            go(objPath(o.id))(alt);
+            go(day && useUI.getState().calendarProjects[space] ? exactObjectPath(o.id) : objPath(o.id))(keys);
           },
         });
       }
@@ -144,7 +165,7 @@ export function CommandPalette() {
         .slice(0, 6);
       for (const o of recent) {
         const t = typeMap.get(o.typeId);
-        out.push({ key: o.id, icon: o.icon || t?.icon, label: displayTitle(o, tr), hint: t && typeLabel(t, tr), section: tr('Recent'), run: go(objPath(o.id)) });
+        out.push({ key: o.id, icon: o.icon || t?.icon, label: displayTitle(o, tr), hint: t && typeLabel(t, tr), section: tr('Recent'), run: go(exactObjectPath(o.id)) });
       }
     }
     const views: [string, string, string, string][] = [
@@ -178,18 +199,18 @@ export function CommandPalette() {
         section: tr('Go to'),
         run:
           path === 'today'
-            ? async (alt) => {
-                await getOrCreateDayNote(todayISO(), space);
-                go(`/calendar?mode=day&date=${todayISO()}`)(alt);
+            ? async (keys) => {
+                await prepareDiaryNavigation(todayISO());
+                go(`/calendar?mode=day&date=${todayISO()}`)(keys);
               }
             : go(path),
       });
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, search, texts, objectMap, objects, types, collections, tr, space, scope]);
+  }, [q, ranked, texts, objectMap, objects, types, collections, tr, space, scope, limit, open]);
 
-  useEffect(() => setIndex(0), [q, scope]);
+  useEffect(() => { setIndex(0); setLimit(SEARCH_PAGE); }, [q, scope, space]);
   useEffect(() => {
     listRef.current?.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
   }, [index]);
@@ -200,6 +221,7 @@ export function CommandPalette() {
       <div className="palette-input">
         <Search size={18} />
         <input
+          ref={inputRef}
           autoFocus
           aria-label={tr('Search and commands')}
           placeholder={tr('Search everything, jump to a date (tomorrow, 2026-12-24), or create…')}
@@ -215,7 +237,7 @@ export function CommandPalette() {
               setIndex((i) => Math.max(i - 1, 0));
             } else if (e.key === 'Enter') {
               e.preventDefault();
-              void cmds[index]?.run(e.altKey);
+              void cmds[index]?.run(e);
             }
           }}
         />
@@ -243,7 +265,7 @@ export function CommandPalette() {
                 type="button"
                 className={`palette-item${i === index ? ' is-active' : ''}`}
                 onMouseMove={() => setIndex(i)}
-                onClick={(e) => void c.run(e.altKey)}
+                onClick={(e) => void c.run(e)}
               >
                 <span className="palette-icon">{c.icon}</span>
                 <span className="palette-main">

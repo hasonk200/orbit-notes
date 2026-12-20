@@ -1,4 +1,8 @@
-import { useT } from '../store/uiStore';
+import { useState } from 'react';
+import type { Space } from '../db/schema';
+import { spaceOf } from '../lib/spaces';
+import { MenuSelect } from '../components/MenuSelect';
+import { useT, useUI } from '../store/uiStore';
 import { askConfirm } from '../components/ConfirmDialog';
 import { RotateCcw, Trash } from 'lucide-react';
 import { relativeTime } from '../lib/dates';
@@ -10,6 +14,12 @@ import { showToast } from '../components/Toast';
 import { useOpen } from '../store/pane';
 
 export function TrashView() {
+  const space = useUI((s) => s.space);
+  return <ScopedTrash key={space} initial={space} />;
+}
+
+function ScopedTrash({ initial }: { initial: Space }) {
+  const [scope, setScope] = useState<Space | 'all'>(initial);
   const tr = useT();
   const objects = useData((s) => s.objects);
   const typeMap = useTypeMap();
@@ -21,8 +31,24 @@ export function TrashView() {
       showToast({ message: localizeError(error, tr) });
     }
   };
+  const spaceLabel = (space: Space | 'all') => tr(space === 'all' ? 'Both spaces' : space === 'me' ? 'My space' : 'AI workspace');
+  const spaceOptions = ([initial, initial === 'me' ? 'ai' : 'me', 'all'] as const).map((value) => ({ value, label: spaceLabel(value) }));
   const trashed = objects.filter((o) => o.deletedAt).sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0));
 
+  const shown = scope === 'all' ? trashed : trashed.filter((o) => spaceOf(o) === scope);
+  const clear = async () => {
+    // Freeze both IDs and owning spaces at confirmation time; later changes in another tab cannot enlarge it.
+    const targets = shown.map((o) => ({ id: o.id, deletedAt: o.deletedAt, expectedSpace: spaceOf(o) }));
+    if (!targets.length) return;
+    const spaces: Space[] = scope === 'all' ? ['me', 'ai'] : [scope];
+    const ok = await askConfirm({
+      title: tr('Empty Trash: {space}?', { space: spaceLabel(scope) }),
+      message: tr('Permanently delete {count} object(s)? This cannot be undone.', { count: targets.length }),
+      items: spaces.map((s) => tr('{space}: {count}', { space: spaceLabel(s), count: targets.filter((o) => o.expectedSpace === s).length })),
+      confirmLabel: tr('Delete {count} permanently', { count: targets.length }), danger: true,
+    });
+    if (ok) await remove(() => emptyTrash(targets));
+  };
   return (
     <div className="page">
       <header className="page-head row">
@@ -31,25 +57,20 @@ export function TrashView() {
           <p className="muted">{tr('Deleted objects stay here until you remove them for good. Their links show as “Deleted object”.')}</p>
         </div>
         <div className="spacer" />
-        {trashed.length > 0 && (
-          <button
-            type="button"
-            className="btn danger"
-            onClick={async () => {
-              if (await askConfirm({ title: tr('Empty Trash?'), message: tr('Permanently delete {count} object(s)? This cannot be undone.', { count: trashed.length }), confirmLabel: tr('Empty Trash'), danger: true })) await remove(() => emptyTrash(trashed));
-            }}
-          >
-            <Trash size={14} /> {tr('Empty Trash')}
-          </button>
-        )}
       </header>
-      {trashed.length === 0 && (
+      <div className="trash-scope-bar">
+        <MenuSelect label={tr('Trash scope')} value={scope} options={spaceOptions} onChange={setScope} />
+        {shown.length > 0 && <button type="button" className="btn danger" onClick={() => void clear()}>
+          <Trash size={14} /> {tr('Empty Trash: {space}', { space: spaceLabel(scope) })}
+        </button>}
+      </div>
+      {shown.length === 0 && (
         <div className="empty-inline center">
           <strong>{tr('Trash is empty.')}</strong>
         </div>
       )}
       <div className="row-list trash-list">
-        {trashed.map((o) => {
+        {shown.map((o) => {
           const t = typeMap.get(o.typeId);
           return (
             <div key={o.id} className="trash-row">
@@ -59,7 +80,7 @@ export function TrashView() {
                 </span>
                 <span className="obj-row-title">{displayTitle(o, tr)}</span>
                 <span className="obj-row-type">
-                  {t && typeLabel(t, tr)} · {tr('Deleted {time}', { time: relativeTime(o.deletedAt!, tr) })}
+                  {spaceLabel(spaceOf(o))} · {t && typeLabel(t, tr)} · {tr('Deleted {time}', { time: relativeTime(o.deletedAt!, tr) })}
                 </span>
               </button>
               <button type="button" className="btn small" onClick={() => restoreObject(o.id)}>
@@ -69,7 +90,7 @@ export function TrashView() {
                 type="button"
                 className="btn small danger"
                 onClick={async () => {
-                  if (await askConfirm({ title: tr('Delete permanently?'), message: tr('This cannot be undone.'), items: [displayTitle(o, tr)], confirmLabel: tr('Delete'), danger: true })) await remove(() => deletePermanently(o.id, o.deletedAt!));
+                  if (await askConfirm({ title: tr('Delete permanently?'), message: tr('This cannot be undone.'), items: [spaceLabel(spaceOf(o)), displayTitle(o, tr)], confirmLabel: tr('Delete'), danger: true })) await remove(() => deletePermanently(o.id, o.deletedAt!, spaceOf(o)));
                 }}
               >
                 {tr('Delete')}

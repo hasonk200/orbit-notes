@@ -54,4 +54,6 @@ export function useOpen() {
   );
 }
 
+/** A result names one stored object; preserve that identity in current, split and background tabs. */
+export const exactObjectPath = (id: string) => `/o/${encodeURIComponent(id)}`;
 export const objPath = (id: string) => (id.startsWith('daily-') ? `/calendar?mode=day&date=${id.slice(6)}` : `/o/${id}`);

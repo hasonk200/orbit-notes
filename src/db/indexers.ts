@@ -203,6 +203,13 @@ export function getOrCreateDayNote(date: string | Date, space: Space = useUI.get
   return space === 'ai' ? getOrCreateAiLog(date) : getOrCreateDaily(date);
 }
 
+/** Opening a filtered diary is a read: don't create an unrelated empty day note. */
+export async function prepareDiaryNavigation(date: string) {
+  const { space, calendarProjects } = useUI.getState();
+  if (!calendarProjects[space]) await getOrCreateDayNote(date, space);
+}
+
+
 /** Move a note to the other space. Only the mark changes; links and tasks stay as they are. */
 export async function moveToSpace(id: string, space: Space) {
   await saveObject(id, (cur) => ((cur.space === 'ai') === (space === 'ai') ? {} : spaceMark(space)));
@@ -215,10 +222,10 @@ export async function restoreObject(id: string) {
   await saveObject(id, { deletedAt: null });
 }
 
-type TrashItem = Pick<Obj, 'id' | 'deletedAt'>;
+type TrashItem = Pick<Obj, 'id' | 'deletedAt'> & { expectedSpace?: Space };
 
-export function deletePermanently(id: string, deletedAt: number) {
-  return emptyTrash([{ id, deletedAt }]);
+export function deletePermanently(id: string, deletedAt: number, expectedSpace?: Space) {
+  return emptyTrash([{ id, deletedAt, expectedSpace }]);
 }
 
 /** A confirmation applies only to the entries shown, not a fresh scan after the dialog closes. */
@@ -227,8 +234,9 @@ export async function emptyTrash(confirmed: TrashItem[]) {
   await flushAllDrafts();
   const removed = await db.transaction('rw', db.objects, db.links, db.tasks, async () => {
     let count = 0;
-    for (const { id, deletedAt } of confirmed) {
-      if (!deletedAt || (await db.objects.get(id))?.deletedAt !== deletedAt) continue;
+    for (const { id, deletedAt, expectedSpace } of confirmed) {
+      const current = await db.objects.get(id);
+      if (!deletedAt || current?.deletedAt !== deletedAt || (expectedSpace && spaceOf(current) !== expectedSpace)) continue;
       await db.objects.delete(id);
       await db.links.where('fromId').equals(id).delete();
       await db.tasks.where('objectId').equals(id).delete();

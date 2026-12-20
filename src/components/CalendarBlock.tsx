@@ -5,7 +5,7 @@ import { CalendarDays, CalendarOff, ChevronLeft, ChevronRight, ExternalLink, Pen
 import type { ObjType, PropertyDef } from '../db/schema';
 import { createObject, saveObject, setProp, softDelete } from '../db/indexers';
 import { requestJump } from '../editor/jump';
-import { calendarEntries, calendarProjectScope, canDragCalendarEntry, dateFieldChoices, patchItemFieldInDoc, writableDateField, type CalendarEntry, type CalendarQuery } from '../lib/calendarBlock';
+import { calendarEntries, calendarProjectOptions, calendarProjectScope, canDragCalendarEntry, dateFieldChoices, patchItemFieldInDoc, writableDateField, type CalendarEntry, type CalendarQuery } from '../lib/calendarBlock';
 import { dailyTitle, dateLabel, fromISODate, logicalDay, toISODate, todayISO } from '../lib/dates';
 import { isChinese } from '../lib/i18n';
 import { includesText } from '../lib/search';
@@ -228,13 +228,8 @@ export function CalendarBlockView({
 
   const scope = useMemo(() => calendarProjectScope(q.projectId, objects, links), [q.projectId, objects, links]);
   const projectName = scope?.project ? displayTitle(scope.project, tr) : scope ? tr('Unavailable project') : '';
-  const projectOptions = useMemo(() => [
-    { value: '', label: tr('All projects') },
-    ...(scope && !scope.project ? [{ value: q.projectId!, label: tr('Unavailable project') }] : []),
-    ...objects.filter((o) => o.typeId === 'project')
-      .map((o) => ({ value: o.id, label: displayTitle(o, tr) }))
-      .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true })),
-  ], [objects, tr, q.projectId, scope]);
+  const projectOptions = useMemo(() => calendarProjectOptions(objects, q.projectId,
+    (o) => displayTitle(o, tr), tr('All projects'), tr('Unavailable project')), [objects, q.projectId, tr]);
 
   const configured = q.source === 'type' ? Boolean(activeType) : Boolean(tag);
   const writableField = useMemo(() => writableDateField(q, activeType), [q, activeType]);

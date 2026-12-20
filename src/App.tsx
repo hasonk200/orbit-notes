@@ -13,7 +13,7 @@ import { ConfirmHost } from './components/ConfirmDialog';
 import { ToastHost } from './components/Toast';
 import { activateTabAt, closeTab, cycleTab, openTab, tabBack, tabForward, tabGo, tabPath, tabReplace, useTabs, activeTab } from './store/tabs';
 import { UpdateNotice } from './components/AppInstall';
-import { getOrCreateDayNote } from './db/indexers';
+import { prepareDiaryNavigation } from './db/indexers';
 import { todayISO } from './lib/dates';
 import { isComposing } from './lib/keyboard';
 import { dismissTopOverlay } from './lib/overlayBack';
@@ -157,7 +157,7 @@ export default function App() {
         toggleSidebar();
       } else if (mod && e.shiftKey && e.key.toLowerCase() === 'd') {
         e.preventDefault();
-        void getOrCreateDayNote(todayISO()).then(() => navigate(`/calendar?mode=day&date=${todayISO()}`));
+        void prepareDiaryNavigation(todayISO()).then(() => navigate(`/calendar?mode=day&date=${todayISO()}`));
       } else if (e.altKey && e.key === 'ArrowLeft' && !(e.target as HTMLElement)?.closest?.('.ProseMirror')) {
         mainCtxRef.current.back();
       } else if (e.altKey && e.key === 'ArrowRight' && !(e.target as HTMLElement)?.closest?.('.ProseMirror')) {

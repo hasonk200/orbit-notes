@@ -30,7 +30,7 @@ function usePathTitle(path: string): { icon: ReactNode; title: string } {
       return { icon: <CalendarDays size={15} />, title: mode === 'day' && date ? (space === 'ai' ? aiLogTitle(date, tr) : dailyTitle(date, tr)) : tr('Diary') };
     }
     if (a === 'o') {
-      const o = objects.find((x) => x.id === b);
+      const o = objects.find((x) => x.id === decodePathSegment(b));
       const t = types.find((x) => x.id === o?.typeId);
       return { icon: <span>{o?.icon || t?.icon || '📄'}</span>, title: o ? displayTitle(o, tr) : tr('Not found') };
     }
