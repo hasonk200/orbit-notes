@@ -1,11 +1,65 @@
-import type { JSONContent, Obj, ObjType, PropertyDef } from '../db/schema';
+import type { JSONContent, LinkRec, Obj, ObjType, PropertyDef } from '../db/schema';
 import { normalizeTagName, supertagFor, type ItemFields, type TaggedItem } from './supertags';
+import { taskTagOf } from './tagTasks';
 
 export interface CalendarQuery {
   source: 'type' | 'tag';
   type?: string;   // type id, when source = 'type'
   tag?: string;    // normalized tag, when source = 'tag'
+  projectId?: string; // stable ID of a project note, omitted = all projects
   field?: string;  // '' = automatic; 'note' = note's own date; else date property key
+}
+
+/** The same one-hop content links and relation properties used by the workstation, in either direction. */
+export function calendarProjectScope(projectId: string | undefined, objects: readonly Obj[], links: readonly Pick<LinkRec, 'fromId' | 'toId'>[]) {
+  if (!projectId) return null;
+  const projects = objects.filter((o) => !o.deletedAt && o.typeId === 'project');
+  const project = projects.find((o) => o.id === projectId);
+  const noteIds = new Set<string>();
+  if (project) {
+    noteIds.add(projectId);
+    for (const { fromId, toId } of links) {
+      if (fromId === projectId) noteIds.add(toId);
+      if (toId === projectId) noteIds.add(fromId);
+    }
+  }
+  return { project, noteIds, projectIds: new Set(projects.map((o) => o.id)) };
+}
+
+type ProjectScope = NonNullable<ReturnType<typeof calendarProjectScope>>;
+
+/** For a tagged row, an explicit project on the row or diary section beats the enclosing note. */
+function tagMatchesProject(it: TaggedItem, src: Obj, type: ObjType | undefined, scope: ProjectScope) {
+  const id = scope.project!.id;
+  const inlineProjects = (line?: JSONContent) =>
+    (line?.content ?? []).filter((n) => n.type === 'objectLink' && scope.projectIds.has(n.attrs?.id)).map((n) => n.attrs!.id as string);
+  let node: JSONContent | undefined = src.content;
+  let groupProjects: string[] = [];
+  for (const idx of it.path) {
+    node = node?.content?.[idx];
+    if (node?.type === 'blockGroup') {
+      const owners = inlineProjects(node.content?.[0]);
+      if (owners.length) groupProjects = owners;
+    }
+  }
+  if (!node) return false;
+  const line = it.isItem ? node.content?.[0] : node;
+  const ctx = node.type === 'taskItem' ? node.attrs?.contextId : line && taskTagOf(line)?.attrs?.contextId;
+  if (ctx && scope.projectIds.has(ctx)) return ctx === id;
+
+  const related: string[] = [];
+  for (const def of type?.properties ?? []) {
+    if (def.kind !== 'relation') continue;
+    const value = it.fields[type!.id]?.[def.key];
+    for (const v of Array.isArray(value) ? value : [value]) {
+      if (typeof v === 'string' && v && (def.targetTypeId === 'project' || scope.projectIds.has(v))) related.push(v);
+    }
+  }
+  if (related.length) return related.includes(id);
+  const explicit = inlineProjects(line);
+  if (explicit.length) return explicit.includes(id);
+  if (groupProjects.length) return groupProjects.includes(id);
+  return scope.noteIds.has(src.id);
 }
 
 export interface CalendarEntry {
@@ -141,6 +195,8 @@ export function patchItemFieldInDoc(
 /** Group matching notes or tagged items by yyyy-MM-dd for the inline calendar block. */
 export function calendarEntries(args: {
   query: CalendarQuery;
+  /** Resolve once with calendarProjectScope; also used to constrain day actions in the UI. */
+  projectScope?: ReturnType<typeof calendarProjectScope>;
   objects: readonly Obj[];
   types: readonly ObjType[];
   items: readonly TaggedItem[];
@@ -149,6 +205,9 @@ export function calendarEntries(args: {
 }): Map<string, CalendarEntry[]> {
   const { query, objects, types, items, titleOf, createdDay } = args;
   const byDate = new Map<string, CalendarEntry[]>();
+  const scope = query.projectId ? args.projectScope : null;
+  // A deleted/retyped project (or a stale/missing scope) must not silently reveal every note.
+  if (query.projectId && scope?.project?.id !== query.projectId) return byDate;
   const field = query.field ?? '';
   const push = (entry: CalendarEntry) => {
     const list = byDate.get(entry.date);
@@ -161,7 +220,7 @@ export function calendarEntries(args: {
     if (!type) return byDate;
     const dateFields = dateFieldChoices(type);
     for (const o of objects) {
-      if (o.deletedAt || o.typeId !== type.id) continue;
+      if (o.deletedAt || o.typeId !== type.id || (scope && !scope.noteIds.has(o.id))) continue;
       const resolved = resolveTypeDate(o, field, dateFields, createdDay);
       if (!resolved) continue;
       push({
@@ -187,7 +246,7 @@ export function calendarEntries(args: {
     for (const it of items) {
       if (!it.tags.includes(tag)) continue;
       const src = activeById.get(it.objectId);
-      if (!src) continue;
+      if (!src || (scope && !tagMatchesProject(it, src, type, scope))) continue;
       const resolved = resolveTagDate(it, src, type, field, dateFields, createdDay);
       if (!resolved) continue;
       push({

@@ -5,6 +5,7 @@ import { appendTask } from '../lib/taskInput';
 import { normalizeTagName } from '../lib/supertags';
 import { dailyTitle, toISODate, todayISO } from '../lib/dates';
 import { classifyTaskKind } from '../lib/tasks';
+import { linkedNoteContent } from '../lib/workstation';
 import { tagTaskKind } from '../lib/tagTasks';
 import { defaultTemplate } from '../lib/typeLabels';
 import { getT, useUI } from '../store/uiStore';
@@ -89,7 +90,7 @@ async function reindex(obj: Obj, type?: ObjType) {
   if (rows.length) await db.tasks.bulkPut(rows);
 }
 
-export async function createObject(typeId: string, init: Partial<Obj> = {}): Promise<Obj> {
+export async function createObject(typeId: string, init: Partial<Obj> = {}, options?: { linkedProjectId?: string }): Promise<Obj> {
   const type = await db.types.get(typeId);
   const template = defaultTemplate(type, getT());
   const now = Date.now();
@@ -111,6 +112,9 @@ export async function createObject(typeId: string, init: Partial<Obj> = {}): Pro
     ...init,
   };
   if (obj.space !== 'ai') delete obj.space;
+  if (options?.linkedProjectId && !extractLinkIds(obj.content).includes(options.linkedProjectId)) {
+    obj.content = linkedNoteContent(options.linkedProjectId, obj.content);
+  }
   obj.tags = extractTags(obj.content);
   await db.transaction('rw', db.objects, db.links, db.tasks, db.types, async () => {
     await db.objects.add(obj);

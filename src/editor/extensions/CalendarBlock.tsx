@@ -22,6 +22,7 @@ function normalizeQuery(raw: unknown): CalendarQuery {
     type: typeof q.type === 'string' ? q.type : '',
     tag: typeof q.tag === 'string' ? q.tag : '',
     field: typeof q.field === 'string' ? q.field : '',
+    ...(typeof q.projectId === 'string' && q.projectId ? { projectId: q.projectId } : {}),
   };
 }
 

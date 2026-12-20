@@ -10,7 +10,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 
-const { calendarEntries, canDragCalendarEntry, dateFieldChoices, patchItemFieldInDoc, writableDateField } = await vite.ssrLoadModule('/src/lib/calendarBlock.ts');
+const { calendarEntries, calendarProjectScope, canDragCalendarEntry, dateFieldChoices, patchItemFieldInDoc, writableDateField } = await vite.ssrLoadModule('/src/lib/calendarBlock.ts');
 const { collectTaggedItems } = await vite.ssrLoadModule('/src/lib/supertags.ts');
 const { renameTagInDoc } = await vite.ssrLoadModule('/src/lib/content.ts');
 const { blocksToMarkdown } = await vite.ssrLoadModule('/src/lib/markdown.ts');
@@ -278,4 +278,84 @@ test('writableDateField, canDragCalendarEntry, and patchItemFieldInDoc support N
   assert.equal('paidAt' in cleared.content[0].content[0].attrs.fields.expense, false);
   assert.equal(cleared.content[0].content[0].attrs.fields.expense.amount, 50);
   assert.equal(patchItemFieldInDoc(doc, [9, 0], 'expense', 'paidAt', '2026-12-20'), null);
+});
+
+// A project is a real note ID; a type name, collection, or matching title isn't membership.
+const cNote = (id, typeId, extra = {}) => ({
+  id, typeId, title: id, props: {}, tags: [], content: { type: 'doc', content: [] },
+  createdAt: 1, updatedAt: 1, ...extra,
+});
+const cLink = (fromId, toId, source = 'content') => ({ fromId, toId, source });
+const direct = [
+  cLink('alpha', 'out'), cLink('in', 'alpha'), cLink('rel', 'alpha', 'property'),
+  cLink('out', 'indirect'), cLink('beta', 'other'), cLink('alpha', 'old'), cLink('out', 'alpha'),
+];
+const papers = { id: 'papers', name: 'Pages', properties: [{ key: 'date', kind: 'date' }] };
+const dated = { props: { date: '2026-12-18' } };
+const graph = [
+  cNote('alpha', 'project', { title: 'Same name' }), cNote('beta', 'project', { title: 'Same name' }),
+  ...['out', 'in', 'rel', 'indirect', 'other'].map((id) => cNote(id, 'papers', dated)),
+  cNote('old', 'papers', { ...dated, deletedAt: 121 }), cNote('undated', 'papers'),
+  cNote('loose', 'papers', { ...dated, title: 'Same name', collectionIds: ['alpha'] }),
+];
+const run = (query, objects = graph, links = direct, types = [papers, projectType], items = collectTaggedItems(objects)) => {
+  const projectScope = calendarProjectScope(query.projectId, objects, links);
+  return [...calendarEntries({ query, projectScope, objects, types, items, titleOf: (o) => o.title, createdDay: () => '2026-12-01' }).values()].flat();
+};
+const qPages = { source: 'type', type: 'papers', field: 'date' };
+test('project AND type/date: matches one-hop links both ways and relations; no duplicates, transitive or title matches', () => {
+  assert.deepEqual(run({ ...qPages, projectId: 'alpha' }).map((e) => e.objectId).sort(), ['in', 'out', 'rel']);
+  assert.deepEqual(run({ ...qPages, projectId: 'beta' }).map((e) => e.objectId), ['other']);
+  assert.deepEqual(run({ source: 'type', type: 'project', projectId: 'alpha' }).map((e) => e.objectId), ['alpha']);
+});
+test('legacy, cleared and other calendar blocks remain independent', () => {
+  const legacy = run(qPages).map((e) => e.objectId).sort();
+  assert.deepEqual(legacy, ['in', 'indirect', 'loose', 'other', 'out', 'rel']);
+  assert.equal(calendarProjectScope('', graph, direct), null);
+  assert.deepEqual(run({ ...qPages, projectId: '' }).map((e) => e.objectId).sort(), legacy);
+  assert.equal(run({ ...qPages, projectId: 'alpha' }).length, 3);
+  assert.deepEqual(run(qPages).map((e) => e.objectId).sort(), legacy);
+});
+test('project scope survives rename; missing, retyped and trashed projects cannot widen the view', () => {
+  const q = { ...qPages, projectId: 'alpha' };
+  const amend = (change) => graph.map((n) => n.id === 'alpha' ? { ...n, ...change } : n);
+  assert.equal(run(q, amend({ title: 'Renamed' })).length, 3);
+  assert.equal(run(q, amend({ deletedAt: 1 })).length, 0);
+  assert.equal(run(q, amend({ typeId: 'page' })).length, 0);
+  assert.equal(run(q, graph.filter((n) => n.id !== 'alpha')).length, 0);
+  assert.equal(run(q, graph, []).length, 0);
+});
+test('tag mode scopes rows to the project note and its linked notes; an assigned task project wins', () => {
+  const row = (text, contextId) => ({
+    type: 'taskItem', attrs: { contextId, fields: { expense: { paidAt: '2026-12-18' } } },
+    content: [para({ type: 'text', text }, tag('支出'))],
+  });
+  const content = (...rows) => ({ content: { type: 'doc', content: [{ type: 'taskList', content: rows }] } });
+  const notes = [
+    cNote('alpha', 'project', content(row('In project'))), cNote('beta', 'project'),
+    cNote('linked', 'page', content(row('In linked page'), row('Assigned elsewhere', 'beta'))),
+    cNote('loose', 'page', content(row('Explicit', 'alpha'), row('Other row'))),
+  ];
+  const rows = run({ source: 'tag', tag: '支出', field: 'paidAt', projectId: 'alpha' }, notes, [cLink('linked', 'alpha')], [expenseType]);
+  assert.deepEqual(rows.map((e) => e.label).sort(), ['Explicit', 'In linked page', 'In project']);
+  assert.deepEqual(rows.find((e) => e.label === 'Explicit').path, [0, 0]);
+});
+test('shared diary keeps project groups and per-row relation fields apart in tag mode', () => {
+  const link = (id) => ({ type: 'objectLink', attrs: { id } });
+  const text = (s) => ({ type: 'text', text: s });
+  const group = (id, title) => ({ type: 'blockGroup', content: [para(link(id)), para(text(title), tag('支出'))] });
+  const expense = { ...expenseType, properties: [...expenseType.properties, { key: 'owner', kind: 'relation', targetTypeId: 'project', multi: true }] };
+  const notes = [cNote('alpha', 'project'), cNote('beta', 'project'), cNote('day', 'daily', {
+    dailyDate: '2026-12-18', content: { type: 'doc', content: [
+      group('alpha', 'Alpha group'), group('beta', 'Beta group'),
+      { type: 'bulletList', content: [
+        { type: 'listItem', attrs: { fields: { expense: { owner: ['beta'] } } }, content: [para(text('Beta field'), tag('支出'))] },
+        { type: 'listItem', attrs: { fields: { expense: { owner: ['alpha', 'beta'] } } }, content: [para(text('Both'), tag('支出'))] },
+      ] },
+    ] },
+  })];
+  const links = [cLink('day', 'alpha'), cLink('day', 'beta')];
+  const query = { source: 'tag', tag: '支出', field: 'note' };
+  assert.deepEqual(run({ ...query, projectId: 'alpha' }, notes, links, [expense]).map((e) => e.label), ['Alpha group', 'Both']);
+  assert.deepEqual(run({ ...query, projectId: 'beta' }, notes, links, [expense]).map((e) => e.label), ['Beta field', 'Beta group', 'Both']);
 });

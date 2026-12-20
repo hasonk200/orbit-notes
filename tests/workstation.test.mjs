@@ -334,3 +334,11 @@ test('diary section without a template creates a collapsible [[project]] block w
   assert.equal(g.content[0].content[0].attrs.id, 'proj');
   assert.deepEqual(texts(g.content[1]), ['14:20 ']);
 });
+
+test('pre-linking a calendar note keeps its type template intact and does not mutate it', () => {
+  const body = { type: 'doc', content: [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Agenda' }] }] };
+  const result = linkedNoteContent('project-id', body);
+  assert.equal(result.content[0].content[0].attrs.id, 'project-id');
+  assert.deepEqual(result.content.slice(1), body.content);
+  assert.equal(body.content.length, 1);
+});
