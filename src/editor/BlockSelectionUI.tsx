@@ -221,10 +221,10 @@ export function BlockMenu({ editor, anchor, rect, onClose }: { editor: Editor; a
   return (
     <Popover anchor={anchor} rect={rect} onClose={onClose} className="block-menu block-sel-menu">
       <div onMouseDown={(e) => e.preventDefault()}>
-        {item(<Copy size={15} />, tr('Copy'), () => void copy().then(onClose), keys('Mod', 'C'))}
-        {item(<FileCode size={15} />, tr('Copy as Markdown'), () => void copy(true).then(onClose))}
+        {item(<Copy size={16} />, tr('Copy'), () => void copy().then(onClose), keys('Mod', 'C'))}
+        {item(<FileCode size={16} />, tr('Copy as Markdown'), () => void copy(true).then(onClose))}
         {item(
-          <Scissors size={15} />,
+          <Scissors size={16} />,
           tr('Cut'),
           () =>
             void copy().then((ok) => {
@@ -233,25 +233,25 @@ export function BlockMenu({ editor, anchor, rect, onClose }: { editor: Editor; a
             }),
           keys('Mod', 'X'),
         )}
-        {item(<CopyPlus size={15} />, tr('Duplicate blocks'), a.duplicate, keys('Mod', 'D'))}
+        {item(<CopyPlus size={16} />, tr('Duplicate blocks'), a.duplicate, keys('Mod', 'D'))}
         <div className="block-menu-sep" />
-        {item(<ArrowUp size={15} />, tr('Move up'), a.moveUp, keys('Mod', 'Shift', '↑'))}
-        {item(<ArrowDown size={15} />, tr('Move down'), a.moveDown, keys('Mod', 'Shift', '↓'))}
-        {a.listItems && item(<IndentIncrease size={15} />, tr('Indent'), a.indent, 'Tab')}
-        {a.listItems && item(<IndentDecrease size={15} />, tr('Outdent'), a.outdent, keys('Shift', 'Tab'))}
+        {item(<ArrowUp size={16} />, tr('Move up'), a.moveUp, keys('Mod', 'Shift', '↑'))}
+        {item(<ArrowDown size={16} />, tr('Move down'), a.moveDown, keys('Mod', 'Shift', '↓'))}
+        {a.listItems && item(<IndentIncrease size={16} />, tr('Indent'), a.indent, 'Tab')}
+        {a.listItems && item(<IndentDecrease size={16} />, tr('Outdent'), a.outdent, keys('Shift', 'Tab'))}
         <div className="block-menu-sep" />
         {a.group
-          ? item(<Ungroup size={15} />, tr('Ungroup block'), a.groupOrUngroup, keys('Mod', 'Alt', 'G'))
-          : item(<Layers size={15} />, tr('Group into block'), a.groupOrUngroup, keys('Mod', 'Alt', 'G'))}
+          ? item(<Ungroup size={16} />, tr('Ungroup block'), a.groupOrUngroup, keys('Mod', 'Alt', 'G'))
+          : item(<Layers size={16} />, tr('Group into block'), a.groupOrUngroup, keys('Mod', 'Alt', 'G'))}
         {a.group &&
           item(
-            a.group.node.attrs.collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />,
+            a.group.node.attrs.collapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />,
             a.group.node.attrs.collapsed ? tr('Expand') : tr('Collapse'),
             a.toggleCollapse,
           )}
-        {item(<CheckCheck size={15} />, tr('Select all'), a.selectAll, keys('Mod', 'A'))}
+        {item(<CheckCheck size={16} />, tr('Select all'), a.selectAll, keys('Mod', 'A'))}
         <div className="block-menu-sep" />
-        {item(<Trash2 size={15} />, tr('Delete'), a.remove, isMac ? '⌫' : 'Del', true)}
+        {item(<Trash2 size={16} />, tr('Delete'), a.remove, isMac ? '⌫' : 'Del', true)}
       </div>
     </Popover>
   );
@@ -355,12 +355,12 @@ export function BlockSelectionBar({
       >
         <span className="bsb-count">{tr('{count} selected', { count })}</span>
         <span className="bsb-sep" />
-        {btn(`${tr('Copy')} (${keys('Mod', 'C')})`, copied ? <Check size={15} /> : <Copy size={15} />, () => void copy(), copied ? 'is-done' : undefined)}
-        {btn(`${tr('Duplicate blocks')} (${keys('Mod', 'D')})`, <CopyPlus size={15} />, a.duplicate)}
+        {btn(`${tr('Copy')} (${keys('Mod', 'C')})`, copied ? <Check size={16} /> : <Copy size={16} />, () => void copy(), copied ? 'is-done' : undefined)}
+        {btn(`${tr('Duplicate blocks')} (${keys('Mod', 'D')})`, <CopyPlus size={16} />, a.duplicate)}
         {a.group
-          ? btn(`${tr('Ungroup block')} (${keys('Mod', 'Alt', 'G')})`, <Ungroup size={15} />, a.groupOrUngroup)
-          : btn(`${tr('Group into block')} (${keys('Mod', 'Alt', 'G')})`, <Layers size={15} />, a.groupOrUngroup)}
-        {btn(`${tr('Delete')} (${isMac ? '⌫' : 'Del'})`, <Trash2 size={15} />, a.remove, 'danger')}
+          ? btn(`${tr('Ungroup block')} (${keys('Mod', 'Alt', 'G')})`, <Ungroup size={16} />, a.groupOrUngroup)
+          : btn(`${tr('Group into block')} (${keys('Mod', 'Alt', 'G')})`, <Layers size={16} />, a.groupOrUngroup)}
+        {btn(`${tr('Delete')} (${isMac ? '⌫' : 'Del'})`, <Trash2 size={16} />, a.remove, 'danger')}
         <button
           ref={moreRef}
           type="button"
@@ -370,7 +370,7 @@ export function BlockSelectionBar({
           aria-expanded={menu}
           onClick={() => setMenu((v) => !v)}
         >
-          <MoreHorizontal size={15} />
+          <MoreHorizontal size={16} />
         </button>
         <span className="bsb-sep" />
         {btn(`${tr('Clear')} (Esc)`, <X size={14} />, () => {
@@ -430,15 +430,15 @@ export function MobileBlockSelectBar({ editor }: { editor: Editor }) {
       <div className="kb-bar mbs-bar" role="toolbar" aria-label={tr('Select blocks')}>
         <div className="kb-pill mbs-pill">
           <span className="mbs-count">{count ? tr('{count} selected', { count }) : tr('Tap blocks to select')}</span>
-          {btn(tr('Copy'), copied ? <Check size={19} /> : <Copy size={19} />, () => void copy(), copied ? 'is-done' : undefined)}
-          {btn(tr('Duplicate blocks'), <CopyPlus size={19} />, done(a.duplicate))}
-          {btn(a.group ? tr('Ungroup block') : tr('Group into block'), a.group ? <Ungroup size={19} /> : <Layers size={19} />, done(a.groupOrUngroup))}
-          {btn(tr('Delete'), <Trash2 size={19} />, done(a.remove), 'danger')}
-          {btn(tr('More actions'), <MoreHorizontal size={19} />, () => setSheet(true))}
+          {btn(tr('Copy'), copied ? <Check size={18} /> : <Copy size={18} />, () => void copy(), copied ? 'is-done' : undefined)}
+          {btn(tr('Duplicate blocks'), <CopyPlus size={18} />, done(a.duplicate))}
+          {btn(a.group ? tr('Ungroup block') : tr('Group into block'), a.group ? <Ungroup size={18} /> : <Layers size={18} />, done(a.groupOrUngroup))}
+          {btn(tr('Delete'), <Trash2 size={18} />, done(a.remove), 'danger')}
+          {btn(tr('More actions'), <MoreHorizontal size={18} />, () => setSheet(true))}
         </div>
         <div className="kb-pill kb-done">
           <button type="button" className="kb-btn mbs-done" aria-label={tr('Done selecting')} title={tr('Done selecting')} onClick={exit}>
-            <Check size={19} />
+            <Check size={18} />
           </button>
         </div>
       </div>

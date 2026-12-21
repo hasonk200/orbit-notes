@@ -162,7 +162,7 @@ export function AiHome() {
             right={
               <div className="m-pill">
                 <button type="button" onClick={() => open('/settings')} aria-label={tr('Settings')}>
-                  <Settings size={21} />
+                  <Settings size={20} />
                 </button>
               </div>
             }
@@ -197,20 +197,28 @@ export function AiHome() {
           </header>
           <div className="explore-cards">
             <button type="button" className="explore-card" onClick={(e) => openToday(e)}>
-              <CalendarDays size={20} />
-              <span>{tr('Today’s AI log')}</span>
+              <span className="explore-icon" style={{ ['--tone' as string]: 'var(--cat-teal)' }}>
+                <CalendarDays size={18} />
+              </span>
+              <span className="explore-label">{tr('Today’s AI log')}</span>
             </button>
             <button type="button" className="explore-card" onClick={(e) => open('/todos', e)}>
-              <CircleCheck size={20} />
-              <span>{tr('To-do')}</span>
+              <span className="explore-icon" style={{ ['--tone' as string]: 'var(--cat-blue)' }}>
+                <CircleCheck size={18} />
+              </span>
+              <span className="explore-label">{tr('To-do')}</span>
             </button>
             <button type="button" className="explore-card" onClick={async (e) => open(await ensureHandbook(tr), { altKey: e.altKey })}>
-              <BookOpen size={20} />
-              <span>{tr('AI handbook')}</span>
+              <span className="explore-icon" style={{ ['--tone' as string]: 'var(--cat-orange)' }}>
+                <BookOpen size={18} />
+              </span>
+              <span className="explore-label">{tr('AI handbook')}</span>
             </button>
             <button type="button" className="explore-card" onClick={() => setPalette(true)}>
-              <Search size={20} />
-              <span>{tr('Search')}</span>
+              <span className="explore-icon" style={{ ['--tone' as string]: 'var(--cat-purple)' }}>
+                <Search size={18} />
+              </span>
+              <span className="explore-label">{tr('Search')}</span>
               <kbd>Ctrl K</kbd>
             </button>
           </div>

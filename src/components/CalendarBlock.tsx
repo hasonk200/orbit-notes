@@ -424,7 +424,7 @@ export function CalendarBlockView({
             aria-expanded={editing}
             onClick={() => setEditing(!editing)}
           >
-            <Pencil size={13} />
+            <Pencil size={14} />
           </button>
         )}
       </div>
@@ -503,7 +503,7 @@ export function CalendarBlockView({
                           void createOnDay(iso, e);
                         }}
                       >
-                        <Plus size={12} />
+                        <Plus size={14} />
                       </button>
                     )}
                   </div>
@@ -558,7 +558,7 @@ export function CalendarBlockView({
                 <strong>{dailyTitle(selectedDay, tr)}</strong>
                 <span className="ls-count">{selectedEntries.length}</span>
                 <button type="button" className="icon-btn tiny" title={tr('Close')} aria-label={tr('Close')} onClick={() => setSelectedDay(null)}>
-                  <X size={13} />
+                  <X size={14} />
                 </button>
               </div>
               {selectedEntries.length ? (
@@ -598,7 +598,7 @@ export function CalendarBlockView({
               {canQuickCreate && activeType && (
                 <div className="cal-day-actions">
                   <button type="button" className="btn small" onClick={(e) => void createOnDay(selectedDay, e)}>
-                    <Plus size={13} /> {tr('New {type}', { type: typeLabel(activeType, tr) })}
+                    <Plus size={14} /> {tr('New {type}', { type: typeLabel(activeType, tr) })}
                   </button>
                   <button
                     type="button"

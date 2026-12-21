@@ -90,14 +90,14 @@ export function RelationPicker({ def, value, onChange, selfId }: { def: Property
               {o?.icon || t?.icon} {o && !o.deletedAt ? displayTitle(o, tr) : tr('Deleted object')}
             </button>
             <button type="button" className="rel-x" onClick={() => remove(id)} title={tr('Remove')}>
-              <X size={12} />
+              <X size={14} />
             </button>
           </span>
         );
       })}
       {(def.multi || ids.length === 0) && (
         <button type="button" ref={btn} className="rel-add" onClick={() => setPicking(true)}>
-          <Plus size={13} /> {ids.length ? '' : tr('Add {type}', { type: typeLabel(target, tr, 'object') })}
+          <Plus size={14} /> {ids.length ? '' : tr('Add {type}', { type: typeLabel(target, tr, 'object') })}
         </button>
       )}
       {picking && (
@@ -118,7 +118,7 @@ export function RelationPicker({ def, value, onChange, selfId }: { def: Property
                   add(o.id);
                 }}
               >
-                <Plus size={13} /> {tr('Create {type} “{title}”', { type: typeLabel(target, tr, 'Page'), title: q.trim() })}
+                <Plus size={14} /> {tr('Create {type} “{title}”', { type: typeLabel(target, tr, 'Page'), title: q.trim() })}
               </button>
             )}
             {!q && candidates.length === 0 && <div className="muted small pad">{tr('Nothing to link yet.')}</div>}
@@ -192,12 +192,12 @@ function CollectionPicker({ obj, type }: { obj: Obj; type: ObjType }) {
             {c!.icon || '📁'} {c!.name}
           </button>
           <button type="button" className="rel-x" onClick={() => toggleObjectCollection(obj.id, c!.id)} title={tr('Remove from collection')}>
-            <X size={12} />
+            <X size={14} />
           </button>
         </span>
       ))}
       <button type="button" ref={btn} className="rel-add" onClick={() => setPicking(true)}>
-        <Plus size={13} /> {assigned.length ? '' : tr('Add to collection')}
+        <Plus size={14} /> {assigned.length ? '' : tr('Add to collection')}
       </button>
       {picking && (
         <Popover anchor={btn.current} onClose={() => setPicking(false)} className="rel-picker">
@@ -226,7 +226,7 @@ function CollectionPicker({ obj, type }: { obj: Obj; type: ObjType }) {
                   setPicking(false);
                 }}
               >
-                <Folder size={13} /> {tr('Create collection “{name}”', { name: q.trim() })}
+                <Folder size={14} /> {tr('Create collection “{name}”', { name: q.trim() })}
               </button>
             )}
             {!q && candidates.length === 0 && <div className="muted small pad">{tr('Type a name to create a collection.')}</div>}

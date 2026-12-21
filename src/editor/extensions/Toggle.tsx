@@ -41,7 +41,7 @@ function ToggleView({ node, updateAttributes, editor, getPos }: ReactNodeViewPro
           title={open ? tr('Collapse') : tr('Expand')}
           onClick={() => updateAttributes({ open: !open })}
         >
-          <ChevronRight size={15} />
+          <ChevronRight size={16} />
         </button>
         <input
           ref={inputRef}

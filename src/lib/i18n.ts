@@ -612,6 +612,7 @@ export const zhHant: Record<string, string> = {
   "Create your first {type} with the button above.": "點擊上方按鈕建立第一個{type}。",
   "Create a new {type} in “{name}” or add an existing note from its Collections row.": "在「{name}」中新增{type}，或從現有物件的「收藏夾」欄加入。",
   "Linked in": "反向連結",
+  "via {names}": "經由 {names}",
   "No other object links here yet. Type [[ in any note to link this one.": "還沒有其他物件連到這裡。在任何筆記輸入 [[ 即可連結此物件。",
   "Your last backup is over a week old.": "距離上次備份已超過一星期。",
   "You haven’t backed up your notes yet.": "你還未備份筆記。",

@@ -1,5 +1,5 @@
 import { addDays, isValid, parseISO } from 'date-fns';
-import { ArrowDownLeft, Calendar, CheckCircle2, ExternalLink, Flag, FolderOpen, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { ArrowDownLeft, Calendar, ExternalLink, Flag, FolderOpen, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { TaskRec, TaskStatus } from '../db/schema';
 import { updateTask } from '../db/indexers';
@@ -82,21 +82,6 @@ export function TaskCard({
       }}
       onDragEnd={() => onDragEnd?.()}
     >
-      <div className="tcard-top">
-        <span className="tcard-badge">
-          <CheckCircle2 size={11} /> {tr('Task')}
-        </span>
-        <button
-          ref={menuBtnRef}
-          type="button"
-          className="tcard-more"
-          title={tr('Task actions')}
-          onClick={() => setMenuOpen((v) => !v)}
-        >
-          <MoreHorizontal size={14} />
-        </button>
-      </div>
-
       <div className="tcard-main">
         <label className="task-check">
           <input
@@ -117,6 +102,15 @@ export function TaskCard({
             {task.text}
           </div>
         )}
+        <button
+          ref={menuBtnRef}
+          type="button"
+          className="tcard-more"
+          title={tr('Task actions')}
+          onClick={() => setMenuOpen((v) => !v)}
+        >
+          <MoreHorizontal size={14} />
+        </button>
       </div>
 
       <div className="tcard-meta">
@@ -128,7 +122,7 @@ export function TaskCard({
           onClick={() => setDateOpen((v) => !v)}
         >
           {task.due && <span>{formatCardDate(task.due)}</span>}
-          <Calendar size={13} />
+          <Calendar size={14} />
         </button>
 
         <button
@@ -137,7 +131,7 @@ export function TaskCard({
           title={tr('Click to cycle priority (P1 High → P2 Med → P3 Low → None)')}
           onClick={cyclePriority}
         >
-          {prioDef ? <span className="tcard-bang">{prioDef.bang}</span> : <Flag size={13} />}
+          {prioDef ? <span className="tcard-bang">{prioDef.bang}</span> : <Flag size={14} />}
         </button>
       </div>
 
@@ -225,7 +219,7 @@ export function TaskCard({
               setMenuOpen(false);
             }}
           >
-            <Pencil size={13} /> {tr('Edit title')}
+            <Pencil size={14} /> {tr('Edit title')}
           </button>
           <button
             type="button"
@@ -234,7 +228,7 @@ export function TaskCard({
               setCtxOpen(true);
             }}
           >
-            <FolderOpen size={13} /> {tr('Change context')}
+            <FolderOpen size={14} /> {tr('Change context')}
           </button>
           {srcObj && (
             <button
@@ -244,7 +238,7 @@ export function TaskCard({
                 open(objPath(srcObj.id), e);
               }}
             >
-              <ExternalLink size={13} /> {tr('Open source note')}
+              <ExternalLink size={14} /> {tr('Open source note')}
             </button>
           )}
           <div className="tcard-menu-sep" />
@@ -270,7 +264,7 @@ export function TaskCard({
               void updateTask(task.id, { kind: 'todo', status: task.done ? 'done' : 'open', contextId: null });
             }}
           >
-            <ArrowDownLeft size={13} /> {tr('Move to To-do')}
+            <ArrowDownLeft size={14} /> {tr('Move to To-do')}
           </button>
           <div className="tcard-menu-sep" />
           <button
@@ -281,7 +275,7 @@ export function TaskCard({
               void deleteTaskWithUndo(task, 'task', tr);
             }}
           >
-            <Trash2 size={13} /> {tr('Delete')}
+            <Trash2 size={14} /> {tr('Delete')}
           </button>
         </Popover>
       )}

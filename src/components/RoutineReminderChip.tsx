@@ -10,7 +10,7 @@ export function RoutineReminderChip({ routine, iso }: { routine: RoutineRec; iso
   if (!reminder || isRoutineDoneForDate(routine, reminder.date)) return null;
   return (
     <span className="chip routine-soon-chip">
-      <BellRing size={12} aria-hidden="true" />
+      <BellRing size={14} aria-hidden="true" />
       {reminder.daysLeft === 1
         ? tr('Due tomorrow')
         : tr('Due {date} · in {count} days', { date: shortDate(reminder.date, tr), count: reminder.daysLeft })}

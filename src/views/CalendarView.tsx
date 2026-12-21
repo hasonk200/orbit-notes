@@ -3,7 +3,7 @@ import { askConfirm } from '../components/ConfirmDialog';
 import { useMemo, useState, type ReactNode } from 'react';
 import { calendarContextMatches, calendarProjectOptions, calendarProjectScope, type CalendarProjectScope } from '../lib/calendarBlock';
 import { MenuSelect } from '../components/MenuSelect';
-import { BellRing, CalendarCheck, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Check, CirclePlus, Clock, Link2, Pin, PinOff, Plus, Trash } from 'lucide-react';
+import { BellRing, CalendarCheck, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Check, Circle, CircleCheck, CirclePlus, Clock, Link2, Pin, PinOff, Plus, Trash } from 'lucide-react';
 import { addDays, addMonths, endOfMonth, endOfWeek, getWeek, isSameMonth, isValid, startOfMonth, startOfWeek } from 'date-fns';
 import type { Obj, ObjType, TaskRec } from '../db/schema';
 import { getOrCreateDayNote, softDelete } from '../db/indexers';
@@ -112,7 +112,7 @@ function AddDailyButton({ iso }: { iso: string }) {
   const space = useUI((s) => s.space);
   return (
     <button type="button" className="btn add-daily" onClick={() => getOrCreateDayNote(iso, space)}>
-      <Plus size={15} /> {tr(space === 'ai' ? 'AI log' : 'Daily Note')}
+      <Plus size={16} /> {tr(space === 'ai' ? 'AI log' : 'Daily Note')}
     </button>
   );
 }
@@ -234,7 +234,7 @@ function DayDetail({ iso, idx, tab: shownTab, onTab, hideTabs }: { iso: string; 
             return (
               <div key={r.id} className={`task-row routine-day-row${r.notice ? ` is-notice${done ? ' seen' : ''}` : done ? ' done' : ''}`}>
                 {r.notice ? (
-                  <span className="routine-notice-icon" aria-hidden="true"><BellRing size={15} /></span>
+                  <span className="routine-notice-icon" aria-hidden="true"><BellRing size={16} /></span>
                 ) : (
                   <label className="task-check">
                     <input type="checkbox" checked={done} onChange={() => void toggleRoutine(r.id, countsFor)} />
@@ -326,13 +326,13 @@ function MonthView({ month, idx, onPickDay, onPickMonth }: { month: Date; idx: C
           const items = [
             ...dated.map(({ obj, fieldId }) => ({ key: 'o' + obj.id + fieldId, label: displayTitle(obj, tr), icon: obj.icon || typeMap.get(obj.typeId)?.icon, color: typeMap.get(obj.typeId)?.color, id: obj.id, done: false })),
             ...created.map((obj) => ({ key: 'c' + obj.id, label: displayTitle(obj, tr), icon: obj.icon || typeMap.get(obj.typeId)?.icon, color: typeMap.get(obj.typeId)?.color, id: obj.id, done: false })),
-            ...due.map((t) => ({ key: 't' + t.id, label: t.text || tr('Task'), icon: t.done ? '☑' : '☐', color: undefined, id: objMap.get(t.objectId)?.id ?? '', done: t.done })),
+            ...due.map((t) => ({ key: 't' + t.id, label: t.text || tr('Task'), icon: t.done ? <CircleCheck size={14} /> : <Circle size={14} />, color: undefined, id: objMap.get(t.objectId)?.id ?? '', done: t.done })),
           ];
           return (
             <div key={iso} className={`month-cell${isSameMonth(d, month) ? '' : ' other'}${iso === today ? ' today' : ''}`} onClick={() => onPickDay(iso)}>
               <button type="button" className="month-cell-head" aria-label={dailyTitle(iso, tr)}>
                 <span className="month-num">{d.getDate()}</span>
-                {note && <span className="month-note" title={tr(isAi ? 'AI log' : 'Daily note')}>{isAi ? '🤖' : '📅'}</span>}
+                {note && <span className="month-note" title={tr(isAi ? 'AI log' : 'Daily note')} />}
               </button>
               {items.slice(0, 3).map((it) => (
                 <button
@@ -345,7 +345,8 @@ function MonthView({ month, idx, onPickDay, onPickMonth }: { month: Date; idx: C
                     if (it.id) open(idx.scope ? exactObjectPath(it.id) : objPath(it.id), e);
                   }}
                 >
-                  <span>{it.icon}</span> {it.label}
+                  {typeof it.icon === 'object' ? it.icon : <span>{it.icon}</span>}
+                  <span className="month-item-label">{it.label}</span>
                 </button>
               ))}
               {items.length > 3 && <div className="month-more">{tr('+{count} more', { count: items.length - 3 })}</div>}
@@ -407,9 +408,9 @@ function MobileDay({ date, idx, set, picker }: { date: string; idx: CalIndex; pi
             value={tab === 'note' ? 'all' : tab}
             onChange={setTab}
             options={[
-              { value: 'all', icon: <CalendarCheck size={17} />, label: tr(isAi ? 'AI log' : 'Daily note') },
-              { value: 'created', icon: <CirclePlus size={17} />, label: tr('Created'), count: created.length },
-              { value: 'tasks', icon: <Clock size={17} />, label: tr('Due'), count: due.length },
+              { value: 'all', icon: <CalendarCheck size={16} />, label: tr(isAi ? 'AI log' : 'Daily note') },
+              { value: 'created', icon: <CirclePlus size={16} />, label: tr('Created'), count: created.length },
+              { value: 'tasks', icon: <Clock size={16} />, label: tr('Due'), count: due.length },
             ]}
           />
         }
@@ -418,7 +419,7 @@ function MobileDay({ date, idx, set, picker }: { date: string; idx: CalIndex; pi
       />
       <WeekStrip selected={date} onSelect={(iso) => set('day', iso)} marks={marks} />
       <button type="button" className={`m-week-expand${monthOpen ? ' is-open' : ''}`} aria-expanded={monthOpen} aria-label={tr(monthOpen ? 'Hide month' : 'Show month')} onClick={() => setMonthOpen((v) => !v)}>
-        <ChevronDown size={22} />
+        <ChevronDown size={20} />
       </button>
       {monthOpen && (
         <div className="m-month">
@@ -492,13 +493,13 @@ export function CalendarView({ mode, date: requestedDate }: { mode: CalMode; dat
         </div>
         <div className="cal-nav">
           <button type="button" className="icon-btn" onClick={() => step(-1)} title={tr('Previous')} aria-label={tr('Previous')}>
-            <ChevronLeft size={17} />
+            <ChevronLeft size={16} />
           </button>
           <button type="button" className="cal-today" onClick={() => set(safeMode, todayISO())}>
             {tr('Today')}
           </button>
           <button type="button" className="icon-btn" onClick={() => step(1)} title={tr('Next')} aria-label={tr('Next')}>
-            <ChevronRight size={17} />
+            <ChevronRight size={16} />
           </button>
         </div>
       </div>

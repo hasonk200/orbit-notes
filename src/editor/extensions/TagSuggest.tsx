@@ -33,7 +33,7 @@ function TaskTagView({ node, selected, updateAttributes, editor }: ReactNodeView
   return (
     <NodeViewWrapper as="span" className={`tag-chip tag-task is-${kind}${done ? ' is-done' : ''}${selected ? ' is-selected' : ''}`}>
       <button type="button" className="tag-task-box" contentEditable={false} aria-pressed={done} title={tr(done ? 'Mark as not done' : 'Mark as done')} onMouseDown={(e) => e.preventDefault()} onClick={toggle}>
-        {done && <Check size={11} strokeWidth={3} />}
+        {done && <Check size={14} strokeWidth={3} />}
       </button>
       <span className="tag-task-name" onClick={(e: React.MouseEvent) => open(`/tags/${encodeURIComponent(name)}`, e)}>
         #{name}

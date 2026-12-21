@@ -62,10 +62,10 @@ function WindowControls() {
         title={tr(maximized ? 'Restore window' : 'Maximize')}
         aria-label={tr(maximized ? 'Restore window' : 'Maximize')}
       >
-        {maximized ? <Copy size={13} strokeWidth={1.5} style={{ transform: 'scaleX(-1)' }} /> : <Square size={13} strokeWidth={1.5} />}
+        {maximized ? <Copy size={14} strokeWidth={1.5} style={{ transform: 'scaleX(-1)' }} /> : <Square size={14} strokeWidth={1.5} />}
       </button>
       <button type="button" className="win-btn win-close" onClick={() => void win?.close()} title={tr('Close window')} aria-label={tr('Close window')}>
-        <X size={17} strokeWidth={1.5} />
+        <X size={16} strokeWidth={1.5} />
       </button>
     </div>
   );

@@ -158,8 +158,8 @@ export function KeyboardToolbar() {
       >
         {btn(tr('Undo'), <Undo2 size={18} />, () => editor.chain().focus().undo().run(), undefined, !editor.can().undo())}
         {btn(tr('Redo'), <Redo2 size={18} />, () => editor.chain().focus().redo().run(), 'kb-sep', !editor.can().redo())}
-        {btn(tr('Outdent'), <IndentDecrease size={19} />, () => indent(editor, false))}
-        {btn(tr('Indent'), <IndentIncrease size={19} />, () => indent(editor, true))}
+        {btn(tr('Outdent'), <IndentDecrease size={18} />, () => indent(editor, false))}
+        {btn(tr('Indent'), <IndentIncrease size={18} />, () => indent(editor, true))}
         {btn(tr('Tag'), <Hash size={18} />, () => typeTrigger(editor, '#'))}
         {btn(tr('Insert'), <Plus size={20} />, () => typeTrigger(editor, '/'))}
         {btn(tr('Date'), <AtSign size={18} />, () => typeTrigger(editor, '@'))}
@@ -174,14 +174,14 @@ export function KeyboardToolbar() {
           tr('List'),
           <>
             {kindIcon}
-            <ChevronDown size={13} />
+            <ChevronDown size={14} />
           </>,
           () => setListMenu((v) => !v),
           `is-list${listMenu ? ' is-open' : ''}`,
         )}
       </div>
       <div className="kb-pill kb-done">
-        {btn(tr('Hide keyboard'), <Keyboard size={19} />, () => {
+        {btn(tr('Hide keyboard'), <Keyboard size={18} />, () => {
           setListMenu(false);
           editor.commands.blur();
           (document.activeElement as HTMLElement | null)?.blur?.();

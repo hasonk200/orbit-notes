@@ -114,7 +114,7 @@ export function CloudSyncSettings() {
           </p>
           <div className="btn-row">
             <button type="button" className="btn primary" disabled={busy} onClick={() => run(signInWithGoogle)}>
-              <LogIn size={15} /> {tr('Sign in with Google')}
+              <LogIn size={16} /> {tr('Sign in with Google')}
             </button>
             {isCapacitor() && nativeFailed && (
               <button type="button" className="btn" disabled={busy} onClick={() => run(signInThroughBrowser)}>
@@ -155,10 +155,10 @@ export function CloudSyncSettings() {
           )}
           <div className="btn-row">
             <button type="button" className="btn" disabled={busy} onClick={() => run(syncNow)}>
-              <RefreshCw size={15} /> {tr('Sync now')}
+              <RefreshCw size={16} /> {tr('Sync now')}
             </button>
             <button type="button" className="btn-ghost" disabled={busy} onClick={() => run(signOutOfCloud)}>
-              <LogOut size={15} /> {tr('Sign out')}
+              <LogOut size={16} /> {tr('Sign out')}
             </button>
           </div>
           <p className="muted small">{tr('Signing out stops syncing. Notes already on this device stay here.')}</p>

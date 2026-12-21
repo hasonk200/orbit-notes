@@ -15,7 +15,7 @@ import {
   Table,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import type { TaskPriority, TaskRec, TaskStatus } from '../db/schema';
 import { createTask, rescheduleTasks, updateTask, updateTasksStatus } from '../db/indexers';
 import { displayTitle, useData, useObjMap, useSpaceObjects, useSpaceTasks, useTypeMap } from '../store/dataStore';
@@ -58,6 +58,13 @@ export function TasksView() {
   const open = useOpen();
 
   const [tab, setTabState] = useState<DashTab>(readTab);
+  // On a phone the eight tabs scroll sideways: keep the chosen one in view.
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = tabsRef.current;
+    const active = row?.querySelector<HTMLElement>('.active');
+    if (row && active && row.scrollWidth > row.clientWidth) row.scrollTo({ left: active.offsetLeft - (row.clientWidth - active.offsetWidth) / 2, behavior: 'smooth' });
+  }, [tab]);
   const [allLayout, setAllLayout] = useState<LayoutMode>('list');
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -490,7 +497,7 @@ export function TasksView() {
                     {tr('Add')}
                   </button>
                   <button type="button" className="icon-btn tiny" onClick={() => setAddingInCol(null)} title={tr('Cancel')} aria-label={tr('Cancel')}>
-                    <X size={13} />
+                    <X size={14} />
                   </button>
                 </div>
               </form>
@@ -605,7 +612,7 @@ export function TasksView() {
                   setSearchOpen(false);
                 }}
               >
-                <X size={13} />
+                <X size={14} />
               </button>
             </label>
           ) : (
@@ -622,13 +629,13 @@ export function TasksView() {
             <Filter size={16} />
           </button>
           <button type="button" className="btn primary tasks-new-cta" onClick={openNewModalForTab}>
-            <Plus size={15} /> {tr('New')}
+            <Plus size={16} /> {tr('New')}
           </button>
         </div>
       </header>
 
       <div className="tasks-tabs-bar">
-        <div className="tasks-tabs" role="tablist">
+        <div className="tasks-tabs" role="tablist" ref={tabsRef}>
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -828,7 +835,7 @@ export function TasksView() {
                         setAddingInCtx(addingInCtx === g.id ? null : g.id);
                       }}
                     >
-                      <Plus size={13} /> {tr('Add task')}
+                      <Plus size={14} /> {tr('Add task')}
                     </button>
                   </div>
                   {addingInCtx === g.id && (

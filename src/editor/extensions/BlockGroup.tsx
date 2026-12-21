@@ -277,7 +277,7 @@ function BlockGroupView({ node, updateAttributes, editor, getPos }: ReactNodeVie
           title={collapsed ? tr('Expand') : tr('Collapse')}
           onClick={() => updateAttributes({ collapsed: !collapsed })}
         >
-          <ChevronRight size={15} />
+          <ChevronRight size={16} />
         </button>
         <Layers size={14} className="bg-icon" />
         <input
@@ -327,7 +327,7 @@ function BlockGroupView({ node, updateAttributes, editor, getPos }: ReactNodeVie
                 }
                 onClick={() => updateAttributes({ groupTasks: !groupTasks })}
               >
-                <ListChecks size={13} />
+                <ListChecks size={14} />
               </button>
             )}
             <button
@@ -336,7 +336,7 @@ function BlockGroupView({ node, updateAttributes, editor, getPos }: ReactNodeVie
               title={tr('Ungroup into separate blocks')}
               onClick={handleUngroup}
             >
-              <Ungroup size={13} />
+              <Ungroup size={14} />
               <span>{tr('Ungroup')}</span>
             </button>
           </div>

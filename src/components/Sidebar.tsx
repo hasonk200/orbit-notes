@@ -16,13 +16,13 @@ import { SyncIndicator } from './CloudSync';
 import { SpaceSwitcher } from './SpaceSwitcher';
 import { dragRegion } from './WindowControls';
 
-function NavItem({ icon, label, path, active, badge, onClick }: { icon: React.ReactNode; label: string; path?: string; active?: boolean; badge?: React.ReactNode; onClick?: (e: React.MouseEvent) => void }) {
+function NavItem({ icon, label, path, active, badge, badgeTone, onClick }: { icon: React.ReactNode; label: string; path?: string; active?: boolean; badge?: React.ReactNode; badgeTone?: 'due' | 'late'; onClick?: (e: React.MouseEvent) => void }) {
   const open = useOpen();
   return (
     <button type="button" className={`nav-item${active ? ' active' : ''}`} onClick={(e) => (onClick ? onClick(e) : path && open(path, e))}>
       <span className="nav-icon">{icon}</span>
       <span className="nav-label">{label}</span>
-      {badge != null && <span className="nav-badge">{badge}</span>}
+      {badge != null && <span className={`nav-badge${badgeTone ? ` is-${badgeTone}` : ''}`}>{badge}</span>}
     </button>
   );
 }
@@ -66,9 +66,11 @@ export function Sidebar() {
     return { c, col, trash };
   }, [objects, space]);
 
-  const { openTodos, openTasks, openRoutines } = useMemo(() => {
+  const { openTodos, openTasks, openRoutines, lateTodos, lateTasks } = useMemo(() => {
     let todosC = 0;
     let tasksC = 0;
+    let lateTodos = false;
+    let lateTasks = false;
     for (const t of tasks) {
       if (t.done || !t.text.trim()) continue;
       const src = objMap.get(t.objectId);
@@ -83,12 +85,14 @@ export function Sidebar() {
         });
       if (k === 'todo') {
         if (t.due && t.due <= today) todosC++;
+        if (t.due && t.due < today) lateTodos = true;
       } else {
         if ((t.due && t.due <= today) || t.status === 'in_progress') tasksC++;
+        if (t.due && t.due < today) lateTasks = true;
       }
     }
     const routinesC = routines.filter((r) => isRoutineDueOnDate(r, today, today) && !isRoutineDoneForDate(r, routineDateFor(r, today))).length;
-    return { openTodos: todosC, openTasks: tasksC, openRoutines: routinesC };
+    return { openTodos: todosC, openTasks: tasksC, openRoutines: routinesC, lateTodos, lateTasks };
   }, [tasks, objMap, routines, today]);
 
   const parsedUrl = new URL(path, 'http://orbit.local');
@@ -103,7 +107,7 @@ export function Sidebar() {
       <div className="sb-head" {...dragRegion}>
         <SpaceSwitcher />
         <button type="button" className="icon-btn" onClick={toggleSidebar} title={tr('Hide sidebar (Ctrl+\\)')}>
-          <PanelLeft size={17} />
+          <PanelLeft size={16} />
         </button>
       </div>
 
@@ -129,9 +133,9 @@ export function Sidebar() {
             open(`/calendar?mode=day&date=${todayISO()}`, { altKey });
           }}
         />
-        <NavItem icon={<CircleCheck size={16} />} label={tr('To-do')} path="/todos" active={p === '/todos'} badge={openTodos || null} />
-        <NavItem icon={<Repeat size={16} />} label={tr('Routines')} path="/routines" active={p === '/routines'} badge={openRoutines || null} />
-        <NavItem icon={<SquareCheckBig size={16} />} label={tr('Tasks')} path="/tasks" active={p === '/tasks'} badge={openTasks || null} />
+        <NavItem icon={<CircleCheck size={16} />} label={tr('To-do')} path="/todos" active={p === '/todos'} badge={openTodos || null} badgeTone={lateTodos ? 'late' : 'due'} />
+        <NavItem icon={<Repeat size={16} />} label={tr('Routines')} path="/routines" active={p === '/routines'} badge={openRoutines || null} badgeTone="due" />
+        <NavItem icon={<SquareCheckBig size={16} />} label={tr('Tasks')} path="/tasks" active={p === '/tasks'} badge={openTasks || null} badgeTone={lateTasks ? 'late' : 'due'} />
         <NavItem icon={<Compass size={16} />} label={tr(space === 'ai' ? 'AI workspace home' : 'Explore')} path="/home" active={p === '/home'} />
         <NavItem icon={<Network size={16} />} label={tr('Graph')} path="/graph" active={p === '/graph'} />
         <NavItem icon={<Hash size={16} />} label={tr('Tags')} path="/tags" active={p.startsWith('/tags')} />
@@ -182,7 +186,7 @@ export function Sidebar() {
                 label={typeLabel(t, tr)}
                 path={`/type/${t.id}`}
                 active={p === `/type/${t.id}` && !activeColId}
-                badge={<span className="muted">{counts.c.get(t.id) ?? 0}</span>}
+                badge={counts.c.get(t.id) ?? 0}
               />
               {cols.map((col) => (
                 <div key={col.id} className="sb-col-item">
@@ -191,7 +195,7 @@ export function Sidebar() {
                     label={col.name}
                     path={`/type/${t.id}?collection=${col.id}`}
                     active={p === `/type/${t.id}` && activeColId === col.id}
-                    badge={<span className="muted">{counts.col.get(col.id) ?? 0}</span>}
+                    badge={counts.col.get(col.id) ?? 0}
                   />
                 </div>
               ))}

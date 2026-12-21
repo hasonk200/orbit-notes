@@ -43,13 +43,13 @@ export function MobileTopBar({ refs }: { refs: SlotRefs }) {
       <div className="m-top-side" ref={refs.left}>
         {pane.canBack && !isHome && (
           <button type="button" className="m-circle" onClick={pane.back} aria-label={tr('Back')} title={tr('Back')}>
-            <ChevronLeft size={22} />
+            <ChevronLeft size={20} />
           </button>
         )}
         {/* Only after going back: there is a page to go forward to again. */}
         {pane.canForward && (
           <button type="button" className="m-circle" onClick={pane.forward} aria-label={tr('Forward')} title={tr('Forward')}>
-            <ChevronRight size={22} />
+            <ChevronRight size={20} />
           </button>
         )}
       </div>
@@ -72,7 +72,7 @@ export function MobileHeader({ left, center, right, actions, menuLabel }: { left
       {actions && actions.length > 0 && slots.right &&
         createPortal(
           <button type="button" className="m-circle" aria-label={menuLabel ?? tr('More actions')} aria-haspopup="dialog" onClick={() => setMenu(true)}>
-            <MoreHorizontal size={22} />
+            <MoreHorizontal size={20} />
           </button>,
           slots.right,
         )}

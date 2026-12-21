@@ -24,7 +24,7 @@ export function AppInstallSettings() {
           <p className="muted small">{tr('Add Orbit to your home screen or dock. It opens in its own window, starts faster and works offline.')}</p>
           <div className="btn-row">
             <button type="button" className="btn primary" onClick={() => void promptInstall()}>
-              <Download size={15} /> {tr('Install Orbit')}
+              <Download size={16} /> {tr('Install Orbit')}
             </button>
           </div>
         </>

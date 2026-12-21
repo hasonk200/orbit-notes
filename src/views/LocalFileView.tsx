@@ -179,7 +179,7 @@ export function LocalFileView({ path }: { path: string | null }) {
       <div className="obj-inner">
         <div className="obj-toolbar local-file-toolbar">
           <span className="space-chip" title={activePath}>
-            <HardDrive size={12} /> {tr('Local file · Not synced to cloud')}
+            <HardDrive size={14} /> {tr('Local file · Not synced to cloud')}
           </span>
           {dirty ? (
             <span className="local-file-status is-dirty">
@@ -187,7 +187,7 @@ export function LocalFileView({ path }: { path: string | null }) {
             </span>
           ) : savedAt ? (
             <span className="local-file-status is-saved">
-              <Check size={13} /> {tr('Saved at {time}', { time: savedAt })}
+              <Check size={14} /> {tr('Saved at {time}', { time: savedAt })}
             </span>
           ) : doc ? (
             <span className="muted small">{tr('No changes yet')}</span>
@@ -257,7 +257,7 @@ export function LocalFileView({ path }: { path: string | null }) {
               onClick={() => setSaveMode('overwrite')}
             >
               <div className="local-save-opt-head">
-                <Save size={15} />
+                <Save size={16} />
                 <strong>{tr('Overwrite current file')}</strong>
               </div>
               <div className="local-path-preview">{activePath}</div>
@@ -268,7 +268,7 @@ export function LocalFileView({ path }: { path: string | null }) {
               onClick={() => setSaveMode('save-as')}
             >
               <div className="local-save-opt-head">
-                <FilePlus2 size={15} />
+                <FilePlus2 size={16} />
                 <strong>{tr('Save as a new file…')}</strong>
               </div>
               <div className="local-save-browse">
@@ -296,7 +296,7 @@ export function LocalFileView({ path }: { path: string | null }) {
               onClick={() => setSaveMode('import-orbit')}
             >
               <div className="local-save-opt-head">
-                <Orbit size={15} />
+                <Orbit size={16} />
                 <strong>{tr('Save a copy to Orbit')}</strong>
               </div>
               <span className="muted small">{tr('Creates a synced note in Orbit and leaves the disk file unchanged.')}</span>
@@ -310,7 +310,7 @@ export function LocalFileView({ path }: { path: string | null }) {
               {tr('Cancel')}
             </button>
             <button type="button" className="btn primary" onClick={() => void handleConfirmSave()} disabled={saving}>
-              <Check size={15} /> {saving ? tr('Saving…') : tr('Confirm save')}
+              <Check size={16} /> {saving ? tr('Saving…') : tr('Confirm save')}
             </button>
           </div>
         </Modal>

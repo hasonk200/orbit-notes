@@ -92,7 +92,7 @@ export function WebDavSyncSettings() {
             <p className="ai-help">{tr('Orbit keeps one data file and your images in this folder. Every device you connect to the same folder stays in sync. The password stays on this device and isn’t included in backups.')}</p>
             <div className="btn-row">
               <button type="submit" className="btn primary" disabled={busy || !user.trim() || !password}>
-                {busy ? <RefreshCw size={15} className="spin" /> : <FolderSync size={15} />} {tr(busy ? 'Connecting…' : 'Connect')}
+                {busy ? <RefreshCw size={16} className="spin" /> : <FolderSync size={16} />} {tr(busy ? 'Connecting…' : 'Connect')}
               </button>
             </div>
           </div>
@@ -100,7 +100,7 @@ export function WebDavSyncSettings() {
       ) : (
         <>
           <p className={`sync-line sync-${status === 'off' ? 'signed-out' : status}`}>
-            {status === 'synced' ? <CloudCheck size={15} /> : status === 'syncing' ? <RefreshCw size={15} className="spin" /> : <CloudOff size={15} />} {tr(LABEL[status])}
+            {status === 'synced' ? <CloudCheck size={16} /> : status === 'syncing' ? <RefreshCw size={16} className="spin" /> : <CloudOff size={16} />} {tr(LABEL[status])}
             {lastSyncAt && status === 'synced' && <span className="muted"> · {relativeTime(lastSyncAt, tr)}</span>}
           </p>
           <div className="ai-field">
@@ -109,7 +109,7 @@ export function WebDavSyncSettings() {
           {error != null && status !== 'synced' && status !== 'syncing' ? <div className="banner warn">{localizeError(error, tr)}</div> : null}
           <div className="btn-row">
             <button type="button" className="btn" disabled={busy || status === 'syncing'} onClick={() => run(syncWebDav)}>
-              <RefreshCw size={15} /> {tr('Sync now')}
+              <RefreshCw size={16} /> {tr('Sync now')}
             </button>
             <button
               type="button"
@@ -119,7 +119,7 @@ export function WebDavSyncSettings() {
                 if (await askConfirm({ title: tr('Stop syncing with this folder on this device? Notes stay on this device and in the folder.'), confirmLabel: tr('Disconnect') })) void run(disconnectWebDav);
               }}
             >
-              <Unplug size={15} /> {tr('Disconnect')}
+              <Unplug size={16} /> {tr('Disconnect')}
             </button>
           </div>
         </>

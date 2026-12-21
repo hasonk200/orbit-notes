@@ -1,4 +1,5 @@
 import { propertyLabel } from '../lib/typeLabels';
+import { isChinese } from '../lib/i18n';
 import { useT } from '../store/uiStore';
 import { useMemo } from 'react';
 import { displayTitle, useData, useObjMap, useTypeMap } from '../store/dataStore';
@@ -48,7 +49,7 @@ export function Backlinks({ objectId }: { objectId: string }) {
             <TypeIcon type={typeMap.get(src.typeId)} size="sm" />
             {src.icon ? `${src.icon} ` : ''}
             {displayTitle(src, tr)}
-            {props.length > 0 && <span className="backlink-via">via {props.join(', ')}</span>}
+            {props.length > 0 && <span className="backlink-via">{tr('via {names}', { names: props.join(isChinese(tr.language) ? '、' : ', ') })}</span>}
           </button>
           {snippets.map((s, i) => (
             <p key={i} className="backlink-snippet">

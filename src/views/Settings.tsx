@@ -60,9 +60,9 @@ export function Settings() {
   const feedback = msg && <div role={msg.kind === 'ok' ? 'status' : 'alert'} className={`banner ${msg.kind === 'ok' ? 'ok' : 'warn'}`}>{msg.text}</div>;
 
   const themes: [Theme, string, React.ReactNode][] = [
-    ['light', tr('Light'), <Sun size={15} />],
-    ['dark', tr('Dark'), <Moon size={15} />],
-    ['system', tr('System'), <Monitor size={15} />],
+    ['light', tr('Light'), <Sun size={16} />],
+    ['dark', tr('Dark'), <Moon size={16} />],
+    ['system', tr('System'), <Monitor size={16} />],
   ];
   const liveObjects = new Set(objects.filter((o) => !o.deletedAt).map((o) => o.id));
   const dataLine = tr('{objects} objects · {tasks} tasks · {images} images ({size} MB)', {
@@ -126,10 +126,10 @@ export function Settings() {
         </p>
         <div className="btn-row">
           <button type="button" className="btn primary" disabled={busy} onClick={() => run(async () => (await downloadBackup(), tr('Backup downloaded.')))}>
-            <Download size={15} /> {tr('Export .zip backup')}
+            <Download size={16} /> {tr('Export .zip backup')}
           </button>
           <button type="button" className="btn" disabled={busy} onClick={() => fileRef.current?.click()}>
-            <Upload size={15} /> {tr('Import backup…')}
+            <Upload size={16} /> {tr('Import backup…')}
           </button>
           <input
             ref={fileRef}
@@ -178,7 +178,7 @@ export function Settings() {
                   })
                 }
               >
-                <FolderOpen size={15} /> {folder ? tr('Change folder') : tr('Choose folder')}
+                <FolderOpen size={16} /> {folder ? tr('Change folder') : tr('Choose folder')}
               </button>
               {folder && (
                 <>
@@ -225,7 +225,7 @@ export function Settings() {
               }, 'data')
             }
           >
-            <RotateCcw size={15} /> {tr('Rebuild indexes')}
+            <RotateCcw size={16} /> {tr('Rebuild indexes')}
           </button>
         </div>
         {msg?.section === 'data' && feedback}

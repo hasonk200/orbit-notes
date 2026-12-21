@@ -58,7 +58,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
         }
       }}
     >
-      {done ? <Check size={15} /> : <Copy size={15} />} {done ? tr('Copied') : tr('Copy')}
+      {done ? <Check size={16} /> : <Copy size={16} />} {done ? tr('Copied') : tr('Copy')}
     </button>
   );
 }
@@ -75,7 +75,7 @@ function HandbookBlock() {
       </div>
       <p className="ai-help">{tr('One page every AI app reads before it starts: who you are, how you like things done, and messages AI apps leave for each other. Each note also has its own folded AI notes at the bottom.')}</p>
       <button type="button" className="btn" onClick={async (e) => open(await ensureHandbook(tr), e)}>
-        <BookOpen size={15} /> {tr('Open the AI handbook')}
+        <BookOpen size={16} /> {tr('Open the AI handbook')}
       </button>
     </div>
   );

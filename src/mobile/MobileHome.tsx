@@ -66,7 +66,7 @@ export function RefreshStatus() {
   const success = note === 'synced' || note === 'latest';
   return (
     <p className={success ? 'mh-refresh' : 'mh-refresh is-updating'} role="status">
-      {success && <Check size={15} />}
+      {success && <Check size={16} />}
       {tr(refreshMessages[note])}
     </p>
   );
@@ -138,11 +138,11 @@ export function MobileHome() {
         right={
           <div className="m-pill">
             <button type="button" onClick={() => setTheme(nextTheme)} aria-label={tr('Theme: {current} (click for {next})', { current: themeLabel[theme], next: themeLabel[nextTheme] })}>
-              {theme === 'light' ? <Sun size={21} /> : theme === 'dark' ? <Moon size={21} /> : <Monitor size={21} />}
+              {theme === 'light' ? <Sun size={20} /> : theme === 'dark' ? <Moon size={20} /> : <Monitor size={20} />}
             </button>
             <span className="m-pill-sep" />
             <button type="button" onClick={() => open('/settings')} aria-label={tr('Settings')}>
-              <Settings size={21} />
+              <Settings size={20} />
             </button>
           </div>
         }

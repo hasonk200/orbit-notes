@@ -97,6 +97,19 @@ export function TaskRow({
         )}
       </div>
 
+      {extraActions}
+
+      <button
+        type="button"
+        className="icon-btn tiny danger task-row-del"
+        title={tr('Delete')}
+        onClick={() => {
+          void deleteTaskWithUndo(task, effectiveKind, tr);
+        }}
+      >
+        <Trash2 size={14} />
+      </button>
+
       {showKindBadge && (
         <span className={`kind-pill kind-${effectiveKind}`}>
           {effectiveKind === 'task' ? tr('Task') : tr('To-do')}
@@ -139,7 +152,7 @@ export function TaskRow({
           onClick={cyclePrio}
           title={tr('Click to cycle priority (P1 High → P2 Med → P3 Low → None)')}
         >
-          {prioDef ? prioDef.bang : <Flag size={11} />}
+          {prioDef ? prioDef.bang : <Flag size={14} />}
         </button>
       )}
 
@@ -149,19 +162,6 @@ export function TaskRow({
           <input type="date" value={task.due ?? ''} onChange={(e) => void updateTask(task.id, { due: e.target.value || null })} />
         </label>
       )}
-
-      {extraActions}
-
-      <button
-        type="button"
-        className="icon-btn tiny danger task-row-del"
-        title={tr('Delete')}
-        onClick={() => {
-          void deleteTaskWithUndo(task, effectiveKind, tr);
-        }}
-      >
-        <Trash2 size={13} />
-      </button>
     </div>
   );
 }

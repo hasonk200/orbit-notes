@@ -603,6 +603,7 @@ export const zhHans: Record<string, string> = {
   "Create your first {type} with the button above.": "点击上方按钮创建第一个{type}。",
   "Create a new {type} in “{name}” or add an existing note from its Collections row.": "在“{name}”中添加{type}，或从现有对象的“收藏夹”栏加入。",
   "Linked in": "反向链接",
+  "via {names}": "经由 {names}",
   "No other object links here yet. Type [[ in any note to link this one.": "还没有其他对象连到这里。在任何笔记输入 [[ 即可链接此对象。",
   "Your last backup is over a week old.": "距离上次备份已超过一星期。",
   "You haven’t backed up your notes yet.": "你还没备份笔记。",

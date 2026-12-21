@@ -38,7 +38,7 @@ import { registerDraft } from '../db/drafts';
 import { isAllowedLinkUrl, looksLikeMarkdown, MARKDOWN_LINK_INPUT_RE, markdownToBlocks, repairLooseBoldInDoc } from '../lib/markdown';
 import { openLocalFile } from '../lib/native';
 import { Plugin } from '@tiptap/pm/state';
-import { Layers, Ungroup } from 'lucide-react';
+import { ChevronRight, Layers, Ungroup } from 'lucide-react';
 
 /** Ctrl/Cmd+K on selected text (or inside a link) opens the link box; otherwise the key falls through to search. */
 const LinkShortcut = Extension.create<{ open: () => boolean }>({
@@ -332,7 +332,7 @@ function Outline({ editor, items }: { editor: Editor; items: OutlineItem[] }) {
   return (
     <nav className="note-outline" contentEditable={false} aria-label={tr('Contents')}>
       <button type="button" className="note-outline-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="note-outline-caret">{open ? '▾' : '▸'}</span> {tr('Contents')} <span className="muted">{items.length}</span>
+        <ChevronRight size={14} className="note-outline-caret" /> {tr('Contents')} <span className="count">{items.length}</span>
       </button>
       {open && (
         <ul>

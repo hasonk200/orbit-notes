@@ -231,7 +231,7 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
               {tr('Change cover')}
             </button>
             <button type="button" className="btn small" onClick={() => saveObject(obj.id, { cover: null })}>
-              <X size={13} /> {tr('Remove')}
+              <X size={14} /> {tr('Remove')}
             </button>
           </div>
         </div>
@@ -248,7 +248,7 @@ export function ObjectPage({ id, isNew }: { id: string; isNew?: boolean }) {
           )}
           {locked && (
             <span className="space-chip is-private" title={tr('AI apps cannot see or change this note.')}>
-              <Lock size={12} aria-hidden="true" /> {tr('Private')}
+              <Lock size={14} aria-hidden="true" /> {tr('Private')}
             </span>
           )}
           <span className="muted small">{tr('Edited {time}', { time: relativeTime(obj.updatedAt, tr) })}</span>

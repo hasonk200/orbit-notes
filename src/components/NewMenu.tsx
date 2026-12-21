@@ -41,7 +41,7 @@ export function NewMenu({ anchor, onClose }: { anchor: HTMLElement | null; onClo
       ))}
       <div className="menu-sep" />
       <button type="button" className="menu-item" onClick={() => { onClose(); setTypeEditor(MANAGE_TYPES); }}>
-        <Pencil size={15} /> {tr('Edit type')}
+        <Pencil size={16} /> {tr('Edit type')}
       </button>
       <button
         type="button"
@@ -51,7 +51,7 @@ export function NewMenu({ anchor, onClose }: { anchor: HTMLElement | null; onClo
           setTypeEditor('new');
         }}
       >
-        <Plus size={15} /> {tr('New object type…')}
+        <Plus size={16} /> {tr('New object type…')}
       </button>
     </Popover>
   );

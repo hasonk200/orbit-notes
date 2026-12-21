@@ -54,7 +54,7 @@ function OutlinerListItemView({ node, updateAttributes, editor, getPos }: ReactN
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => updateAttributes({ collapsed: !collapsed })}
             >
-              <ChevronRight size={13} />
+              <ChevronRight size={14} />
             </button>
           ) : (
             <span className="outliner-caret-spacer" />

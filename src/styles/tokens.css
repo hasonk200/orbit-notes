@@ -1,5 +1,6 @@
 :root {
-  --font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* Inter for Latin and numbers; then a Chinese face with real medium and semibold weights where the device has one. */
+  --font: 'Inter', 'PingFang TC', 'Noto Sans TC', 'Noto Sans CJK TC', 'Microsoft JhengHei UI', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, 'Cascadia Code', 'SFMono-Regular', Consolas, monospace;
 
   --bg: #f7f6f3; /* app chrome */
@@ -10,33 +11,53 @@
   --line-strong: #d6d3cd;
   --text: #1f1e1c;
   --text-2: #55534e;
-  --muted: #8d8a83;
+  --muted: #75726b; /* 4.5:1 or better on every light surface */
   --accent: #6d5efc;
   --accent-soft: #eeebff;
   --accent-text: #5144e0;
-  --danger: #d9465f;
+  --danger: #c4344f;
   --danger-soft: #fdecef;
-  --ok: #2b9a6c;
+  --danger-solid: #c4344f; /* a red fill with white text on it */
+  --ok: #1f7d56;
   --ok-soft: #e6f6ee;
-  --warn: #b87800;
+  --warn: #946000;
   --warn-soft: #fff4e0;
-  --info: #2f6fd6;
+  --info: #2861c2;
   --info-soft: #e8f0fe;
   --today: #ef3a3a;
   --today-soft: #fde8e8;
+  --today-solid: #dd2f2f; /* today's filled circle, white number */
+  /* the AI space's teal, also used for its marks while you are in your own space */
+  --ai: #0f8478;
+  --ai-soft: #e0f4f1;
+  --ai-text: #0b7a70;
+  --shadow-sm: 0 1px 2px rgba(20, 18, 14, 0.05); /* a resting card or a small raised control */
   --shadow: 0 1px 2px rgba(20, 18, 14, 0.05), 0 8px 24px rgba(20, 18, 14, 0.08);
   --shadow-lg: 0 12px 48px rgba(20, 18, 14, 0.18);
+  --scrim: rgba(20, 18, 14, 0.32); /* behind dialogs, sheets and the phone sidebar */
   --radius: 10px;
-  --radius-lg: 14px;
+  --radius-lg: 16px;
+
+  /* Category palette (DESIGN.md §1). Always mixed with a surface: see .tint in app.css. */
+  --cat-purple: #6d5efc;
+  --cat-blue: #3f9bd8;
+  --cat-green: #2fa57a;
+  --cat-yellow: #e5b12e;
+  --cat-orange: #e0864a;
+  --cat-rose: #d9546e;
+  --cat-violet: #b05cc9;
+  --cat-teal: #4bb3a8;
+  --cat-grey: #8b8a86;
+  --cat-slate: #5b7083;
 
   /* weekday colours: Sun..Sat */
-  --wd-0: #e5484d;
-  --wd-1: #d6a00f;
-  --wd-2: #d84d9a;
-  --wd-3: #1fa463;
-  --wd-4: #ea7a1a;
-  --wd-5: #3b82f6;
-  --wd-6: #9b5de5;
+  --wd-0: #d23b40;
+  --wd-1: #946c00;
+  --wd-2: #bf3a84;
+  --wd-3: #18804c;
+  --wd-4: #b4570a;
+  --wd-5: #2a67d6;
+  --wd-6: #8546d6;
 
   color-scheme: light;
 }
@@ -52,11 +73,12 @@
     --text: #ecebe8;
     --text-2: #bdbab4;
     --muted: #8a8780;
-    --accent: #8b7fff;
+    --accent: #6e60f6;
     --accent-soft: #2a2650;
     --accent-text: #b2a9ff;
     --danger: #f0627a;
     --danger-soft: #3a1d24;
+    --danger-solid: #cf3d58;
     --ok: #4cc493;
     --ok-soft: #173327;
     --warn: #f0bf3a;
@@ -65,7 +87,12 @@
     --info-soft: #1b2a44;
     --today: #ff5a5a;
     --today-soft: #42201f;
+    --ai: #0d8477;
+    --ai-soft: #13332f;
+    --ai-text: #6fdccd;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
+    --scrim: rgba(0, 0, 0, 0.5);
     --shadow-lg: 0 12px 48px rgba(0, 0, 0, 0.55);
     --wd-0: #ff6b6f;
     --wd-1: #f0bf3a;
@@ -88,11 +115,12 @@
   --text: #ecebe8;
   --text-2: #bdbab4;
   --muted: #8a8780;
-  --accent: #8b7fff;
+  --accent: #6e60f6;
   --accent-soft: #2a2650;
   --accent-text: #b2a9ff;
   --danger: #f0627a;
   --danger-soft: #3a1d24;
+  --danger-solid: #cf3d58;
   --ok: #4cc493;
   --ok-soft: #173327;
   --warn: #f0bf3a;
@@ -101,7 +129,12 @@
   --info-soft: #1b2a44;
   --today: #ff5a5a;
   --today-soft: #42201f;
+  --ai: #0d8477;
+  --ai-soft: #13332f;
+  --ai-text: #6fdccd;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
+  --scrim: rgba(0, 0, 0, 0.5);
   --shadow-lg: 0 12px 48px rgba(0, 0, 0, 0.55);
   --wd-0: #ff6b6f;
   --wd-1: #f0bf3a;
@@ -113,21 +146,14 @@
   color-scheme: dark;
 }
 
+/* Simplified Chinese gets its own glyph forms. */
+:root:lang(zh-Hans) {
+  --font: 'Inter', 'PingFang SC', 'Noto Sans SC', 'Noto Sans CJK SC', 'Microsoft YaHei UI', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
 /* The AI workspace uses a teal accent, so you can tell at a glance which space you are in. */
 :root[data-space='ai'] {
-  --accent: #0f9b8e;
-  --accent-soft: #e0f4f1;
-  --accent-text: #0b7a70;
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-space='ai']:not([data-theme='light']) {
-    --accent: #0f9688;
-    --accent-soft: #13332f;
-    --accent-text: #6fdccd;
-  }
-}
-:root[data-space='ai'][data-theme='dark'] {
-  --accent: #0f9688;
-  --accent-soft: #13332f;
-  --accent-text: #6fdccd;
+  --accent: var(--ai);
+  --accent-soft: var(--ai-soft);
+  --accent-text: var(--ai-text);
 }

@@ -65,8 +65,8 @@ export function TypeManager() {
               <button type="button" className="menu-item" onClick={() => setTypeEditor(t.id)} title={tr('Edit {type}', { type: label })}>
                 <span className="menu-type-icon" style={{ ['--type-color' as string]: t.color }}>{t.icon}</span>{label}
               </button>
-              <button type="button" className="icon-btn" disabled={saving || i === 0} aria-label={label + ' · ' + tr('Move up')} onClick={() => void moveType(t.id, i - 1)}><ArrowUp size={15} /></button>
-              <button type="button" className="icon-btn" disabled={saving || i === types.length - 1} aria-label={label + ' · ' + tr('Move down')} onClick={() => void moveType(t.id, i + 2)}><ArrowDown size={15} /></button>
+              <button type="button" className="icon-btn" disabled={saving || i === 0} aria-label={label + ' · ' + tr('Move up')} onClick={() => void moveType(t.id, i - 1)}><ArrowUp size={16} /></button>
+              <button type="button" className="icon-btn" disabled={saving || i === types.length - 1} aria-label={label + ' · ' + tr('Move down')} onClick={() => void moveType(t.id, i + 2)}><ArrowDown size={16} /></button>
             </div>
           );
         })}

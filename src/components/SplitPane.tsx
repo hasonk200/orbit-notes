@@ -27,7 +27,7 @@ function usePathTitle(path: string): { icon: ReactNode; title: string } {
     if (!a || a === 'calendar' || a === 'daily') {
       const date = url.searchParams.get('date') ?? b;
       const mode = url.searchParams.get('mode') ?? 'day';
-      return { icon: <CalendarDays size={15} />, title: mode === 'day' && date ? (space === 'ai' ? aiLogTitle(date, tr) : dailyTitle(date, tr)) : tr('Diary') };
+      return { icon: <CalendarDays size={16} />, title: mode === 'day' && date ? (space === 'ai' ? aiLogTitle(date, tr) : dailyTitle(date, tr)) : tr('Diary') };
     }
     if (a === 'o') {
       const o = objects.find((x) => x.id === decodePathSegment(b));
@@ -45,15 +45,15 @@ function usePathTitle(path: string): { icon: ReactNode; title: string } {
       };
     }
     const map: Record<string, [ReactNode, string]> = {
-      todos: [<CircleCheck size={15} />, tr('To-do')],
-      routines: [<Repeat size={15} />, tr('Routines')],
-      tasks: [<SquareCheckBig size={15} />, tr('Tasks')],
-      graph: [<Network size={15} />, tr('Graph')],
-      tags: [<Hash size={15} />, b ? `#${decodePathSegment(b)}` : tr('Tags')],
-      trash: [<Trash size={15} />, tr('Trash')],
-      settings: [<Settings size={15} />, tr('Settings')],
-      home: [<Compass size={15} />, tr(space === 'ai' ? 'AI workspace home' : 'Explore')],
-      'local-file': [<FileText size={15} />, url.searchParams.get('path') ? fileNameFromPath(url.searchParams.get('path')!) : tr('Local Markdown')],
+      todos: [<CircleCheck size={16} />, tr('To-do')],
+      routines: [<Repeat size={16} />, tr('Routines')],
+      tasks: [<SquareCheckBig size={16} />, tr('Tasks')],
+      graph: [<Network size={16} />, tr('Graph')],
+      tags: [<Hash size={16} />, b ? `#${decodePathSegment(b)}` : tr('Tags')],
+      trash: [<Trash size={16} />, tr('Trash')],
+      settings: [<Settings size={16} />, tr('Settings')],
+      home: [<Compass size={16} />, tr(space === 'ai' ? 'AI workspace home' : 'Explore')],
+      'local-file': [<FileText size={16} />, url.searchParams.get('path') ? fileNameFromPath(url.searchParams.get('path')!) : tr('Local Markdown')],
     };
     const m = map[a];
     return m ? { icon: m[0], title: m[1] } : { icon: null, title: 'Orbit' };
@@ -89,7 +89,7 @@ function TabItem({ tab, active, closable }: { tab: Tab; active: boolean; closabl
       </button>
       {closable && (
         <button type="button" className="tab-close" onClick={() => closeTab(tab.id)} title={tr('Close tab')} aria-label={tr('Close tab')}>
-          <X size={13} />
+          <X size={14} />
         </button>
       )}
     </div>
@@ -136,10 +136,10 @@ function PaneTopBar() {
         </button>
       )}
       <button type="button" className="icon-btn" disabled={!ctx.canBack} onClick={ctx.back} title={tr('Back')}>
-        <ChevronLeft size={17} />
+        <ChevronLeft size={16} />
       </button>
       <button type="button" className="icon-btn" disabled={!ctx.canForward} onClick={ctx.forward} title={tr('Forward')}>
-        <ChevronRight size={17} />
+        <ChevronRight size={16} />
       </button>
       {ctx.pane === 'main' ? (
         <TabStrip />
@@ -153,7 +153,7 @@ function PaneTopBar() {
         {ctx.pane === 'main' && (
           <>
             <button type="button" className="icon-btn mobile-quick" aria-label={tr('Search')} title={tr('Search')} onClick={() => setPalette(true)}>
-              <Search size={17} />
+              <Search size={16} />
             </button>
             <button type="button" className="icon-btn mobile-quick" aria-label={tr('New note')} title={tr('New note')} onClick={async () => {
               const note = await createObject('page');
@@ -171,7 +171,7 @@ function PaneTopBar() {
         {ctx.pane === 'split' && (
           <>
             <button type="button" className="icon-btn" onClick={swap} title={tr('Swap panes')}>
-              <ArrowLeftRight size={15} />
+              <ArrowLeftRight size={16} />
             </button>
             <button type="button" className="icon-btn" onClick={closeSplit} title={tr('Close split view')}>
               <X size={16} />

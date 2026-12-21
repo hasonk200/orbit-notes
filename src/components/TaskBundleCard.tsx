@@ -59,7 +59,7 @@ export function TaskBundleCard({
           title={open ? tr('Collapse') : tr('Expand')}
           onClick={() => setOpen((v) => !v)}
         >
-          <ChevronRight size={15} className="task-bundle-chevron" />
+          <ChevronRight size={16} className="task-bundle-chevron" />
           <Layers size={14} className="task-bundle-icon" />
           <span className="task-bundle-title">{heading}</span>
         </button>
@@ -98,7 +98,7 @@ export function TaskBundleCard({
               void ungroupBlockGroup(bundle.objectId, bundle.groupId);
             }}
           >
-            <Ungroup size={13} />
+            <Ungroup size={14} />
           </button>
         </div>
       </div>

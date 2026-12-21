@@ -174,7 +174,7 @@ export function ConnectPage() {
       <Shell>
         <Header />
         <div className="connect-state">
-          <span className="connect-state-icon is-muted">{phase.kind === 'expired' ? <Clock size={26} /> : <X size={26} />}</span>
+          <span className="connect-state-icon is-muted">{phase.kind === 'expired' ? <Clock size={20} /> : <X size={20} />}</span>
           <h1>{text[0]}</h1>
           <p className="connect-sub">{text[1]}</p>
         </div>
@@ -200,7 +200,7 @@ export function ConnectPage() {
         <p className="connect-sub">{tr('An AI app wants to use your Orbit notes. Sign in with the Google account you use for Orbit cloud sync first.')}</p>
         <div className="connect-actions">
           <button type="button" className="connect-btn primary" disabled={busy} onClick={() => void signIn(signInWithGoogle)}>
-            <LogIn size={17} /> {tr('Sign in with Google')}
+            <LogIn size={16} /> {tr('Sign in with Google')}
           </button>
           {googleDirectAvailable && (
             <button type="button" className="connect-btn ghost" disabled={busy} onClick={() => void signIn(signInWithFirebasePopup)}>
@@ -222,7 +222,7 @@ export function ConnectPage() {
       <Shell>
         <Header client={client} />
         <div className="connect-state">
-          <span className={`connect-state-icon ${allowed ? 'is-ok' : 'is-muted'}`}>{allowed ? <Check size={28} /> : <X size={26} />}</span>
+          <span className={`connect-state-icon ${allowed ? 'is-ok' : 'is-muted'}`}>{allowed ? <Check size={20} /> : <X size={20} />}</span>
           <h1>{allowed ? tr('{client} is connected', { client }) : tr('Connection cancelled')}</h1>
           <p className="connect-sub">
             {allowed

@@ -84,7 +84,7 @@ function ScopedTrash({ initial }: { initial: Space }) {
                 </span>
               </button>
               <button type="button" className="btn small" onClick={() => restoreObject(o.id)}>
-                <RotateCcw size={13} /> {tr('Restore')}
+                <RotateCcw size={14} /> {tr('Restore')}
               </button>
               <button
                 type="button"

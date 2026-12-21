@@ -90,7 +90,7 @@ export function DesktopAuthPage() {
               <p className="muted">{tr('Tap the button to go back to the Orbit app. You can close this tab afterwards.')}</p>
               <div className="btn-row">
                 <a className="btn primary" href={returnUrl}>
-                  <Smartphone size={15} /> {tr('Open the Orbit app')}
+                  <Smartphone size={16} /> {tr('Open the Orbit app')}
                 </a>
               </div>
             </>
@@ -100,7 +100,7 @@ export function DesktopAuthPage() {
               <p className="muted">{tr('Choose your Google account in this browser to unlock cloud sync in the Orbit app.')}</p>
               <div className="btn-row">
                 <button type="button" className="btn primary" disabled={busy} onClick={() => void startSignIn()}>
-                  <LogIn size={15} /> {tr('Sign in with Google')}
+                  <LogIn size={16} /> {tr('Sign in with Google')}
                 </button>
               </div>
               {error && <div className="banner warn">{error}</div>}
@@ -122,7 +122,7 @@ export function DesktopAuthPage() {
             <p className="muted">{tr('Choose your Google account in this browser to unlock cloud sync in the Orbit desktop app.')}</p>
             <div className="btn-row">
               <button type="button" className="btn primary" disabled={busy} onClick={() => void startSignIn()}>
-                <LogIn size={15} /> {tr('Sign in with Google')}
+                <LogIn size={16} /> {tr('Sign in with Google')}
               </button>
             </div>
             {error && <div className="banner warn">{error}</div>}

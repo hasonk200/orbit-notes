@@ -310,7 +310,7 @@ export function RoutinesView() {
       <div key={r.id} className={`task-row routine-row${r.notice ? ` is-notice${done ? ' seen' : ''}` : done ? ' done' : ''}`}>
         {r.notice ? (
           <span className="routine-notice-icon" aria-hidden="true">
-            <BellRing size={15} />
+            <BellRing size={16} />
           </span>
         ) : (
           <label className="task-check">
@@ -328,7 +328,7 @@ export function RoutinesView() {
             <span>{r.title}</span>
             {isPrivate(r) && (
               <span className="routine-private" title={tr('Private: AI apps cannot see or change it.')}>
-                <Lock size={12} aria-label={tr('Private')} />
+                <Lock size={14} aria-label={tr('Private')} />
               </span>
             )}
           </div>
@@ -346,6 +346,22 @@ export function RoutinesView() {
         </div>
 
         <div className="routine-meta">
+          <button
+            type="button"
+            className="icon-btn tiny routine-row-act"
+            title={tr('Edit')}
+            onClick={() => openEditModal(r)}
+          >
+            <Pencil size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn tiny danger routine-row-act"
+            title={tr('Delete')}
+            onClick={() => confirmDelete(r)}
+          >
+            <Trash2 size={14} />
+          </button>
           {r.notice && (
             <button
               type="button"
@@ -372,25 +388,9 @@ export function RoutinesView() {
           )}
           {!r.notice && streak >= 2 && (
             <span className="routine-streak" title={tr('{count} in a row', { count: streak })}>
-              <Flame size={12} /> {streak}
+              <Flame size={14} /> {streak}
             </span>
           )}
-          <button
-            type="button"
-            className="icon-btn tiny routine-row-act"
-            title={tr('Edit')}
-            onClick={() => openEditModal(r)}
-          >
-            <Pencil size={13} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn tiny danger routine-row-act"
-            title={tr('Delete')}
-            onClick={() => confirmDelete(r)}
-          >
-            <Trash2 size={13} />
-          </button>
         </div>
       </div>
     );
@@ -451,7 +451,7 @@ export function RoutinesView() {
                   setSearchOpen(false);
                 }}
               >
-                <X size={13} />
+                <X size={14} />
               </button>
             </label>
           ) : (
@@ -460,7 +460,7 @@ export function RoutinesView() {
             </button>
           )}
           <button type="button" className="btn primary tasks-new-cta" onClick={openCreateModal}>
-            <Plus size={15} /> {tr('New')}
+            <Plus size={16} /> {tr('New')}
           </button>
         </div>
       </header>
@@ -553,7 +553,7 @@ export function RoutinesView() {
             title={tr('Just a heads-up: tap “Got it” when you have seen it')}
             onClick={() => setQuickNotice((v) => !v)}
           >
-            <BellRing size={13} /> {tr('Just a heads-up')}
+            <BellRing size={14} /> {tr('Just a heads-up')}
           </button>
           {quickCadence === 'monthly' && (
             <MenuSelect

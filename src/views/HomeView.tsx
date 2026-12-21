@@ -26,8 +26,10 @@ export function HomeView() {
       </header>
       <div className="explore-cards">
         <button type="button" className="explore-card" onClick={() => setPalette(true)}>
-          <Search size={20} />
-          <span>{tr('Search')}</span>
+          <span className="explore-icon" style={{ ['--tone' as string]: 'var(--cat-purple)' }}>
+            <Search size={18} />
+          </span>
+          <span className="explore-label">{tr('Search')}</span>
           <kbd>Ctrl K</kbd>
         </button>
         <button
@@ -39,24 +41,34 @@ export function HomeView() {
             open(`/calendar?mode=day&date=${todayISO()}`, { altKey });
           }}
         >
-          <CalendarDays size={20} />
-          <span>{tr('Today’s note')}</span>
+          <span className="explore-icon" style={{ ['--tone' as string]: 'var(--cat-rose)' }}>
+            <CalendarDays size={18} />
+          </span>
+          <span className="explore-label">{tr('Today’s note')}</span>
         </button>
         <button type="button" className="explore-card" onClick={(e) => open('/todos', e)}>
-          <CircleCheck size={20} />
-          <span>{tr('To-do')}</span>
+          <span className="explore-icon" style={{ ['--tone' as string]: 'var(--cat-blue)' }}>
+            <CircleCheck size={18} />
+          </span>
+          <span className="explore-label">{tr('To-do')}</span>
         </button>
         <button type="button" className="explore-card" onClick={(e) => open('/routines', e)}>
-          <Repeat size={20} />
-          <span>{tr('Routines')}</span>
+          <span className="explore-icon" style={{ ['--tone' as string]: 'var(--cat-green)' }}>
+            <Repeat size={18} />
+          </span>
+          <span className="explore-label">{tr('Routines')}</span>
         </button>
         <button type="button" className="explore-card" onClick={(e) => open('/tasks', e)}>
-          <SquareCheckBig size={20} />
-          <span>{tr('Tasks')}</span>
+          <span className="explore-icon" style={{ ['--tone' as string]: 'var(--cat-orange)' }}>
+            <SquareCheckBig size={18} />
+          </span>
+          <span className="explore-label">{tr('Tasks')}</span>
         </button>
         <button type="button" className="explore-card" onClick={(e) => open('/graph', e)}>
-          <Network size={20} />
-          <span>{tr('Graph')}</span>
+          <span className="explore-icon" style={{ ['--tone' as string]: 'var(--cat-violet)' }}>
+            <Network size={18} />
+          </span>
+          <span className="explore-label">{tr('Graph')}</span>
         </button>
       </div>
 

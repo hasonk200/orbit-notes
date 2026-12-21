@@ -28,18 +28,27 @@ Defined in `src/styles/tokens.css`. Use the variables, never raw hex values.
 | `--warn` / `--warn-soft` | Warnings, medium priority, "needs attention" |
 | `--info` / `--info-soft` | Neutral information, tips |
 | `--danger` / `--danger-soft` | Errors, overdue, destructive actions |
+| `--danger-solid` | A red fill with white text on it (the confirm button that deletes) |
 | `--today` / `--today-soft` | Only for "today" in calendars and dates |
+| `--today-solid` | Today's filled circle with a white number |
+| `--ai` / `--ai-soft` / `--ai-text` | The AI space's teal, for its marks while you are in your own space |
 | `--wd-0` … `--wd-6` | Only for weekday names (Sun…Sat) in the calendar |
+| `--cat-purple` … `--cat-slate` | The category palette below, for CSS |
+| `--scrim` | The dim layer behind dialogs, sheets and the phone sidebar |
 
 **Rules**
 - **No hard-coded colours** in CSS or TSX. The only exceptions:
-  - `#fff` text or icons on a solid `--accent`, `--danger` or `--today` fill.
+  - `#fff` text or icons on a solid `--accent`, `--danger-solid` or `--today-solid` fill.
   - **Category colours:** object type colours (`ObjType.color`), callout tones (`tone-*`), settings icon tiles (`SettingsSection tone`). These are a fixed palette, and they are always mixed with a surface, e.g. `color-mix(in srgb, var(--type-color) 12%, var(--surface))`, so they work in both themes.
-- **Tinted backgrounds:** use the `-soft` token, or `color-mix(… X% …, var(--surface))` with 8–18%. Never a solid category colour behind text.
+- **Tinted backgrounds:** use the `-soft` token, or the one tint recipe below. Never a solid category colour behind text.
+- **The tint recipe** (type badges, status and kind pills, icon tiles): background `color-mix(in srgb, <colour> 14%, var(--surface))`, text `color-mix(in srgb, <colour> 50%, var(--text))`. It keeps every palette colour above 4.5:1 in both themes, so don't adjust it per colour.
+- **Contrast:** text needs 4.5:1 on the surface it sits on. `--muted`, `--ok`, `--warn`, `--info` and `--danger` are tuned to pass on their own `-soft` fill; check any new pair.
 - **The AI space** recolours `--accent*` to teal (`:root[data-space='ai']`). Always use `--accent`, never `#6d5efc`, so this keeps working.
 - **One accent per screen area.** Status colours (`ok`, `warn`, `danger`) mean status only; don't use them for decoration.
 
 **Category palette** (use these hexes for new types, tones or tiles; don't invent new ones):
+(in CSS use `--cat-*`; in TSX and stored data use the hex)
+
 `#6d5efc` purple · `#3f9bd8` blue · `#2fa57a` green · `#e5b12e` yellow · `#e0864a` orange · `#d9546e` rose · `#b05cc9` violet · `#4bb3a8` teal · `#8b8a86` grey · `#5b7083` slate
 
 ## 2. Dark mode
@@ -52,15 +61,15 @@ Every screen must work in light **and** dark, including the theme set to **Syste
 
 ## 3. Typography
 
-Font: `--font` (Inter, then the system font). Code: `--mono`.
+Font: `--font` (Inter for Latin and numbers, then a Chinese face that has real medium and semibold weights: PingFang TC, Noto Sans TC, Microsoft JhengHei UI; Simplified Chinese gets its own order). Code: `--mono`.
 
 Use only these sizes:
 
 | Size | Weight | Use for |
 | --- | --- | --- |
-| 26px | 700 | Page titles (`.page-head h1`, type page title) |
-| 22px | 700 | Section titles on large pages, day headers |
-| 17px | 600 | Modal titles, settings section titles |
+| 26px | 700 | Page titles (`.page-head h1`, type page title), H1 inside a note |
+| 22px | 700 | Section titles on large pages, day headers, H2 inside a note |
+| 17px | 600 | Modal titles, settings section titles, H3 inside a note |
 | 15px | 400–600 | Editor body text, card titles, large inputs |
 | 14px | 400–500 | Default UI text (buttons, rows, menus) |
 | 13px | 400 | Secondary text, help text, small buttons, table cells |
@@ -68,7 +77,7 @@ Use only these sizes:
 | 11px | 600 | Tiny uppercase labels (`letter-spacing: 0.04em`), the smallest allowed |
 
 - Note titles (`.obj-title`, 32px) and the calendar's big date (30px) are the only larger exceptions.
-- Don't add half sizes (12.5px, 13.5px, 14.5px). They exist in older CSS; round them to the nearest size above when you touch that code.
+- Don't add half sizes (12.5px, 13.5px, 14.5px); the stylesheet has none left.
 - Weights: 400 body, 500 emphasis / active items, 600 titles / labels, 700 page titles only.
 - Line height: 1.5 for UI, 1.65 for the editor.
 - Text that might overflow: `overflow: hidden; text-overflow: ellipsis; white-space: nowrap;`, or `-webkit-line-clamp` for 2–3 lines.
@@ -83,12 +92,14 @@ Use only these sizes:
 | 8px | Buttons, nav items, menu items, inputs, tabs |
 | 10px | Standard buttons (`.btn`), fields, small cards, `--radius` |
 | 12px | Popovers, rows shown as cards, list cards |
-| 16px | Large cards, settings cards (`.set-card`), modals, panes |
+| 16px | Large cards, settings cards (`.set-card`), modals, panes, `--radius-lg` |
 | 999px | Pills, chips, badges, round buttons |
+
+**Corners inside corners.** A rounded thing inside a rounded thing uses the outer radius minus the padding (a 10px control with 3px padding holds 7px → 8px segments), so the curves stay parallel.
 
 **Spacing.** Multiples of 4: `4, 8, 12, 16, 20, 24, 32, 48`. Gaps inside a row: 6–10px. Card padding: 12–16px (compact) or 16–20px (sections). Page padding: 28px desktop, 16px phone.
 
-**Borders and depth.** Separate things with `1px solid var(--line)` and spacing, not shadows. `--shadow` is only for things that float (popovers, menus, the backup banner, cards on hover); `--shadow-lg` is only for modals and the phone sidebar.
+**Borders and depth.** Separate things with `1px solid var(--line)` and spacing, not shadows. `--shadow-sm` is the barely visible lift of a resting card or raised control; `--shadow` is only for things that float (popovers, menus, the backup banner, cards on hover); `--shadow-lg` is only for modals and the phone sidebar.
 
 **Icons.** `lucide-react` only. Sizes: 14px in chips and small buttons, 16px default, 18px in headers and settings tiles, 20px in empty states and big tap targets. Emoji are for object and type icons only, not for UI controls.
 
@@ -115,6 +126,13 @@ Use only these sizes:
 - `.chip` for small labels (`.plain` = neutral, `--type-color` = tinted by type).
 - `.tag-chip` for `#tags`. `.nav-badge` for counts in navigation.
 - Status pills and priority labels: reuse `.status-pill.tone-*` and `.prio-*`. Don't make new colour schemes.
+- Sidebar counts: plain muted number by default, `.is-due` (accent) for something due today, `.is-late` (red) for something overdue.
+
+### Rows
+- A row reads title, then its actions (shown on hover or focus), then its chips. The chips come last so the right edge lines up from row to row.
+- An unset value (no priority, no date) stays out of sight until the row is hovered. On phones it shows as a quiet icon.
+- Buttons that are invisible must not take taps: pair `opacity: 0` with `pointer-events: none`.
+- Say a thing once. A card inside the "Project tasks" page does not need a "Project task" label.
 
 ### Floating things
 - Small menus and pickers: `Popover` (`src/components/Popover.tsx`) with `.menu` / `.menu-item`.
@@ -128,7 +146,6 @@ Use only these sizes:
 
 ### Settings
 - Every block is a `SettingsSection`: icon tile + title + a **summary of the current state** ("Synced · 2 min ago", not "Cloud sync settings"), folding open.
-- **Never use `.card-section` for new UI**; it's the old style.
 - Inside a section, follow `AiAccessSettings.tsx`: `.ai-block` (icon + `h4` head), `.ai-help` text, rows as small cards (`.ai-conn`, `.ai-change`), `.ai-chip`, `.ai-mini` buttons, copyable values in `.ai-field` with a copy button.
 
 ### Folding
@@ -151,11 +168,15 @@ Check with `useIsMobile()`. The phone gets its own components; **the desktop lay
 - **Lists:** the Home row pattern (`Section` + `Row`, `.mh-row`).
 - **Navigation:** `MobileNav`. Creating things: `CreateSheet`.
 - Tap targets at least 40×40px. Text inputs at least 16px so iOS doesn't zoom.
-- Breakpoints: only `820px` (phone) and `1100px` (narrow desktop with split view). Don't add new ones.
+- A row of tabs that doesn't fit stays on one line and scrolls sideways with faded edges; the chosen tab scrolls into view.
+- A month cell on a phone shows dots, not cut-off words; the day below lists them in full.
+- Breakpoints: `820px` (phone) and `1100px` (narrow desktop with split view). One older rule at `900px` moves the day view's side column below. Don't add new ones; for a component inside a pane use a container query (see `.side-cal`).
 
 ## 7. Motion
 
 Use the tokens in `src/styles/motion.css`: `--dur-fast` 120ms (hover, press), `--dur` 200ms (popovers, toggles), `--dur-slow` 300ms (sheets, modals), with `--ease-out` (or `--ease-spring` for small "pop" moments). Reuse the existing `orbit-*` keyframes.
+
+**Moving highlight:** in segmented controls and tab rows the selected background is drawn on the active item's `::before`, and `src/lib/slideHighlight.ts` glides it from the old item to the new one. Add a new group to its `GROUPS` list instead of writing another animation.
 
 Animate only `opacity` and `transform`. Every new animation needs a `prefers-reduced-motion: reduce` fallback that removes it.
 
@@ -163,8 +184,8 @@ Animate only `opacity` and `transform`. Every new animation needs a `prefers-red
 
 - Every interactive element is a `<button>`, `<a>` or form control, never a clickable `<div>`.
 - Icon-only buttons have a `title` (and `aria-label` when the title isn't descriptive enough).
-- Keep the visible focus ring: use `:focus-visible`, and never remove outlines without a replacement.
-- Text contrast: `--text` / `--text-2` on surfaces; `--muted` only for non-essential text.
+- Keep the visible focus ring: one global `:focus-visible` rule draws it. Never remove an outline without a replacement.
+- Text contrast: `--text` / `--text-2` on surfaces; `--muted` (4.5:1) only for non-essential text.
 - Folding regions use `aria-expanded` and `aria-controls` (see `SettingsSection`).
 - **`.is-selected` is reserved** for the editor's selection outline. Don't use it as a class name.
 

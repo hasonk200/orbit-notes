@@ -97,7 +97,7 @@ function PromoteButton({ task }: { task: TaskRec }) {
           />
           <div className="promote-list">
             <button type="button" className="promote-opt muted-opt" onClick={() => void promote(null)}>
-              <Inbox size={13} /> {tr('No project (Tasks Inbox)')}
+              <Inbox size={14} /> {tr('No project (Tasks Inbox)')}
             </button>
             {candidates.map((o) => {
               const tp = typeMap.get(o.typeId);
@@ -319,7 +319,7 @@ export function TodosView() {
                   setSearchOpen(false);
                 }}
               >
-                <X size={13} />
+                <X size={14} />
               </button>
             </label>
           ) : (
@@ -422,7 +422,7 @@ export function TodosView() {
           )}
           <section className="task-group">
             <h3>
-              {tr('Today')} <span className="count">{dueTodayItems.length}</span>
+              <span className="status-pill tone-amber">{tr('Today')}</span> <span className="count">{dueTodayItems.length}</span>
             </h3>
             {dueTodayItems.length === 0 && overdueItems.length === 0 ? (
               <div className="empty-inline center">

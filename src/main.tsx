@@ -11,6 +11,7 @@ import { firebaseConfigured } from './sync/config';
 import { initWebDav } from './sync/webdav';
 import { initPwa } from './lib/pwa';
 import { initNative, showDesktopWindow } from './lib/native';
+import { initSlideHighlight } from './lib/slideHighlight';
 import './styles/tokens.css';
 import './styles/app.css';
 import './styles/motion.css';
@@ -19,6 +20,7 @@ applyTheme(useUI.getState().theme);
 applySpace(useUI.getState().space);
 initNative();
 initPwa();
+initSlideHighlight();
 document.documentElement.lang = getT().language;
 
 const basePath = import.meta.env.BASE_URL;

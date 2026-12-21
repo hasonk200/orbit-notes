@@ -245,7 +245,7 @@ export function TypeView({ typeId, collectionId }: { typeId: string; collectionI
                 setEditingCol(true);
               }}
             >
-              <Pencil size={13} /> {tr('Rename collection')}
+              <Pencil size={14} /> {tr('Rename collection')}
             </button>
             <button
               type="button"
@@ -256,7 +256,7 @@ export function TypeView({ typeId, collectionId }: { typeId: string; collectionI
                 open(`/type/${typeId}`);
               }}
             >
-              <Trash size={13} />
+              <Trash size={14} />
             </button>
           </>
         )}
@@ -282,7 +282,7 @@ export function TypeView({ typeId, collectionId }: { typeId: string; collectionI
           <Pencil size={14} /> {tr('Edit type')}
         </button>
         <button type="button" className="btn primary" onClick={create}>
-          <Plus size={15} /> {tr('New {type}', { type: typeName })}
+          <Plus size={16} /> {tr('New {type}', { type: typeName })}
         </button>
       </header>
 
@@ -308,11 +308,11 @@ export function TypeView({ typeId, collectionId }: { typeId: string; collectionI
               title={tr('Notes that are in none of these collections')}
               onClick={(e) => open(`/type/${typeId}?collection=${UNFILED_COLLECTION}`, e)}
             >
-              <FolderX size={13} /> {tr('Not in a collection')} <span className="count">{unfiledCount}</span>
+              <FolderX size={14} /> {tr('Not in a collection')} <span className="count">{unfiledCount}</span>
             </button>
           )}
           <button ref={addColBtn} type="button" className="col-pill col-add" onClick={() => setAddingCol((v) => !v)}>
-            <FolderPlus size={13} /> {tr('New collection')}
+            <FolderPlus size={14} /> {tr('New collection')}
           </button>
           {addingCol && (
             <Popover anchor={addColBtn.current} onClose={() => setAddingCol(false)} className="col-create-pop">
@@ -348,13 +348,13 @@ export function TypeView({ typeId, collectionId }: { typeId: string; collectionI
       <div className="type-controls">
         <div className="segmented small">
           <button type="button" className={view === 'grid' ? 'active' : ''} onClick={() => setView('grid')} title={tr('Cards')}>
-            <LayoutGrid size={15} />
+            <LayoutGrid size={16} />
           </button>
           <button type="button" className={view === 'list' ? 'active' : ''} onClick={() => setView('list')} title={tr('List')}>
-            <List size={15} />
+            <List size={16} />
           </button>
           <button type="button" className={view === 'table' ? 'active' : ''} onClick={() => setView('table')} title={tr('Table')}>
-            <Table size={15} />
+            <Table size={16} />
           </button>
         </div>
         <div className="control-pair">

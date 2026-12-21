@@ -155,7 +155,7 @@ export function LiveSearchTable({ query, onChange, editable = true, startEditing
         <span className="ls-count">{tag ? rows.length : ''}</span>
         {editable && onChange && (
           <button type="button" className={`icon-btn tiny${editing ? ' active' : ''}`} title={tr('Edit search')} onClick={() => setEditing(!editing)}>
-            <Pencil size={13} />
+            <Pencil size={14} />
           </button>
         )}
       </div>

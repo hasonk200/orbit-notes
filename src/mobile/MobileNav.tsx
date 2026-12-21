@@ -33,14 +33,14 @@ export function MobileNav() {
   return (
     <>
       <nav className={`m-nav${typing ? ' is-hidden' : ''}`} aria-label={tr('Main')} aria-hidden={typing || undefined}>
-        {item(isHome, tr('Home screen'), <Home size={23} />, () => (isHome ? void refreshFromHome() : open('/home')))}
-        {item(isCalendar, tr('Diary'), <CalendarDays size={23} />, async () => {
+        {item(isHome, tr('Home screen'), <Home size={20} />, () => (isHome ? void refreshFromHome() : open('/home')))}
+        {item(isCalendar, tr('Diary'), <CalendarDays size={20} />, async () => {
           await prepareDiaryNavigation(todayISO());
           open(`/calendar?mode=day&date=${todayISO()}`);
         })}
-        {item(isTodos, tr('To-do'), <CircleCheck size={23} />, () => open('/todos'))}
-        {item(false, tr('Create'), <Plus size={25} />, () => setCreating(true))}
-        {item(false, tr('Search'), <Search size={23} />, () => setPalette(true))}
+        {item(isTodos, tr('To-do'), <CircleCheck size={20} />, () => open('/todos'))}
+        {item(false, tr('Create'), <Plus size={20} />, () => setCreating(true))}
+        {item(false, tr('Search'), <Search size={20} />, () => setPalette(true))}
       </nav>
       {creating && <CreateSheet onClose={() => setCreating(false)} />}
     </>
