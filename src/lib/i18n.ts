@@ -608,6 +608,7 @@ export const zhHant: Record<string, string> = {
   "Title A–Z": "依標題排序",
   "Date": "日期",
   "No filter": "不篩選",
+  "Unfiled": "未收藏",
   "Title": "標題",
   "Create your first {type} with the button above.": "點擊上方按鈕建立第一個{type}。",
   "Create a new {type} in “{name}” or add an existing note from its Collections row.": "在「{name}」中新增{type}，或從現有物件的「收藏夾」欄加入。",

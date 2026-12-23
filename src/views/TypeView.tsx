@@ -38,6 +38,7 @@ type ViewMode = 'grid' | 'list' | 'table';
 
 /** Route value for “notes in none of this type's collections”. */
 const UNFILED_COLLECTION = 'none';
+const UNFILED_FILTER = '__unfiled';
 const COL_ICONS = ['📁', '⭐', '🔥', '📚', '🎯', '💡', '🗂️', '✅', '🌱', '🔖'];
 
 function readPref<T>(key: string, fallback: T): T {
@@ -106,6 +107,20 @@ export function TypeView({ typeId, collectionId }: { typeId: string; collectionI
   const activeCol = collectionId ? typeCollections.find((c) => c.id === collectionId) ?? null : null;
   // `?collection=none` lists the notes that sit in none of this type's collections.
   const unfiled = collectionId === UNFILED_COLLECTION;
+
+  // The menu and the Unfiled collection chip share the route, not a second filter.
+  // This lets either entry point, including browser Back, keep both controls in sync.
+  const menuFilter = filterKey || (unfiled ? UNFILED_FILTER : '');
+  const selectFilter = (next: string) => {
+    if (next === UNFILED_FILTER) {
+      setFilterKey('');
+      setFilterVal('');
+      if (!unfiled) open(`/type/${typeId}?collection=${UNFILED_COLLECTION}`);
+      return;
+    }
+    if (!next && unfiled && !filterKey) open(`/type/${typeId}`);
+    setFilterKey(next);
+  };
 
   const allOfType = useMemo(() => objects.filter((o) => o.typeId === typeId && !o.deletedAt && spaceOf(o) === space), [objects, typeId, space]);
   const archivedCount = typeId === AI_DOC_TYPE ? allOfType.filter((o) => aiDocStatus(o) === 'Archived').length : 0;
@@ -385,10 +400,11 @@ export function TypeView({ typeId, collectionId }: { typeId: string; collectionI
           <MenuSelect
             label={tr('Filter')}
             icon={<Funnel size={14} />}
-            value={filterKey}
-            onChange={setFilterKey}
+            value={menuFilter}
+            onChange={selectFilter}
             options={[
               { value: '', label: tr('No filter') },
+              ...(typeId === 'daily' ? [] : [{ value: UNFILED_FILTER, label: tr('Unfiled') }]),
               { value: '__title', label: tr('Title') },
               { value: '__tag', label: tr('Tag') },
               ...type.properties.map((p) => ({ value: p.key, label: propertyLabel(type, p, tr) })),

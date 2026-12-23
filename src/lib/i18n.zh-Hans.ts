@@ -599,6 +599,7 @@ export const zhHans: Record<string, string> = {
   "Title A–Z": "依标题排序",
   "Date": "日期",
   "No filter": "不筛选",
+  "Unfiled": "未收藏",
   "Title": "标题",
   "Create your first {type} with the button above.": "点击上方按钮创建第一个{type}。",
   "Create a new {type} in “{name}” or add an existing note from its Collections row.": "在“{name}”中添加{type}，或从现有对象的“收藏夹”栏加入。",
