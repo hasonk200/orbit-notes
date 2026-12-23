@@ -1,6 +1,6 @@
 {
   "name": "orbit",
-  "version": "0.5.15",
+  "version": "0.5.16",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
