@@ -467,3 +467,27 @@ test('exact Unicode object IDs work without interpreting a title, and ordinary i
   assert.equal(blocks[0].content.find(n => n.type === 'tag').attrs.taskId, undefined);
   assert.deepEqual(extractLinkIds({ type: 'doc', content: blocks }), ['旅程-2026']);
 });
+
+
+test('inline escapes remove only the reference escape, keeping surrounding Markdown syntax, code and URLs literal', () => {
+  const escaped = String.raw`**literal** \#支出 \@2028-02-29 \[[` + fixtureId + String.raw`|#alias @2028-02-29]]`;
+  const expected = '**literal** #支出 @2028-02-29 [[' + fixtureId + '|#alias @2028-02-29]]';
+  const inline = referenceInline(escaped, visible);
+  assert.ok(inline.every(n => n.type === 'text'));
+  assert.equal(inline.map(n => n.text).join(''), expected);
+  const doc = withRefs(escaped);
+  assert.deepEqual(extractTags(doc), []);
+  assert.deepEqual(extractLinkIds(doc), []);
+  assert.equal(docText(doc), expected.replace('**literal**', 'literal'));
+  const raw = '`\\#code` [\\#label](https://host.test/#anchor) ' + String.raw`https://host.test/\#anchor`;
+  assert.equal(referenceInline(raw, visible).map(n => n.text).join(''), raw);
+  assert.ok(looksLikeMarkdown(String.raw`\#支出`));
+});
+test('ambiguous English tags use explicit braces, ordinary colors and numeric IDs stay literal, and native tags export losslessly', () => {
+  const input = '#fee #fff #123 #A1b2C3 #{fee} #{feb} #{dec} #{dad} #{bed} #{cafe} #{add} #{decade} #{123} #work';
+  const doc = withRefs(input);
+  assert.deepEqual(extractTags(doc), ['fee','feb','dec','dad','bed','cafe','add','decade','123','work']);
+  assert.deepEqual(withRefs(blocksToMarkdown(doc.content)), doc);
+  assert.deepEqual(extractTags(withRefs(String.raw`\#{fee}`)), []);
+  assert.deepEqual(extractTags(withRefs('`#{fee}` https://host.test/#{fee}')), []);
+});

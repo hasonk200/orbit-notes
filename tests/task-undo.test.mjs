@@ -14,8 +14,10 @@ const vite = await createServer({
 after(() => vite.close());
 
 const { db } = await vite.ssrLoadModule('/src/db/schema.ts');
-const { saveObject, deleteTask, undoDeleteTask } = await vite.ssrLoadModule('/src/db/indexers.ts');
-const { restoreTaskInDoc } = await vite.ssrLoadModule('/src/lib/content.ts');
+const { saveObject, createTask, deleteTask, undoDeleteTask } = await vite.ssrLoadModule('/src/db/indexers.ts');
+const { localReferenceOptions } = await vite.ssrLoadModule('/src/db/markdownReferences.ts');
+const { markdownToBlocks } = await vite.ssrLoadModule('/src/lib/markdown.ts');
+const { extractLinkIds, restoreTaskInDoc } = await vite.ssrLoadModule('/src/lib/content.ts');
 
 const text = (t) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] });
 const todo = (id, t) => ({ type: 'taskItem', attrs: { checked: false, taskId: id, status: 'open' }, content: [text(t)] });
@@ -71,4 +73,16 @@ test('a deleted tagged line cannot be put back once the note changed', () => {
   const changed = doc(text('call Sam today'));
   assert.equal(restoreTaskInDoc(changed, before, afterDelete, 'x'), null);
   assert.deepEqual(restoreTaskInDoc(afterDelete, before, afterDelete, 'x'), before);
+});
+
+test('owner quick-add and local Markdown import share the active local resolver, including own private notes', async () => {
+  const base = { typeId:'page', title:'Fixture', props:{}, content:doc(text('Fixture')), tags:[], createdAt:1, updatedAt:1 };
+  await db.objects.bulkPut([{ ...base, id:'local-private',private:true },{ ...base,id:'local-trash',deletedAt:123 }]);
+  const source = '[[local-private]] [[local-trash]] [[missing]] #支出';
+  const parsed = doc(...markdownToBlocks(source, await localReferenceOptions(source)));
+  assert.deepEqual(extractLinkIds(parsed), ['local-private']);
+  assert.ok(await createTask({text: source,targetObjectId:'n'}));
+  assert.deepEqual(extractLinkIds(await content()), ['local-private']);
+  assert.ok(JSON.stringify(await content()).includes('[[local-trash]] [[missing]]'));
+  assert.deepEqual((await db.links.where('fromId').equals('n').toArray()).map(l=>l.toId), ['local-private']);
 });

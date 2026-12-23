@@ -19,7 +19,7 @@ try {
   const {availableNoteIds}=await vite.ssrLoadModule('/src/lib/orbitReferences.ts');
   const ok=availableNoteIds(payload.objects), result=[];
   for (const date of dates) {
-    const obj=payload.objects.find(x=>ok.has(x.id)&&x.typeId==='daily'&&(x.id==='daily-'+date||x.dailyDate===date));
+    const obj=payload.objects.find(x=>ok.has(x.id)&&!x.private&&x.typeId==='daily'&&(x.id==='daily-'+date||x.dailyDate===date));
     if (!obj) { result.push({date,status:'unavailable'}); continue; }
     const candidates={objectLink:0,tag:0,dateRef:0}, unresolved=new Set();
     function walk(n) {

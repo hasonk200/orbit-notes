@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { FieldPath, type Firestore, type Transaction } from 'firebase-admin/firestore';
 import { z } from 'zod';
 import type { AiNote, CollectionRec, JSONContent, Obj, ObjType } from '../../src/db/schema';
-import { assignTaskIds, docText, emptyDoc, extractTags, extractTasks, patchTaskInDoc, walk } from '../../src/lib/content';
+import { assignTaskIds, docText, emptyDoc, extractLinkIds, extractTags, extractTasks, patchTaskInDoc, walk } from '../../src/lib/content';
 import { dailyTitle } from '../../src/lib/dates';
 import { markdownNoteIds, markdownToBlocks, referenceInline } from '../../src/lib/markdown';
 import type { ReferenceOptions } from '../../src/lib/orbitReferences';
@@ -37,7 +37,7 @@ const id = z.string().regex(/^[^/\x00-\x1f\x7f]+$/u).max(400).refine((value) => 
 const date = z.iso.date();
 const page = z.number().int().min(1).max(50).default(20);
 const text = z.string().trim().min(1).max(20000);
-const markdown = z.string().trim().min(1).max(100000).describe('Markdown: # headings, - bullets, 1. numbered, - [ ] / - [x] to-dos, > quotes, ``` code, | tables |, **bold**, *italic*, `code`, [text](url). Use [[note_id]] or [[note_id|label]] for existing visible objects, #tag for tags and @YYYY-MM-DD for date chips. Unknown references stay literal; no note is created by a link. Code/URLs are not converted. Plain lines become paragraphs.');
+const markdown = z.string().trim().min(1).max(100000).describe('Markdown: # headings, - bullets, 1. numbered, - [ ] / - [x] to-dos, > quotes, ``` code, | tables |, **bold**, *italic*, `code`, [text](url). Use [[note_id]] or [[note_id|label]] for existing visible objects, #tag (#{fee} to explicitly tag a hex-like name) for tags and @YYYY-MM-DD for date chips. Unknown references stay literal; no note is created by a link. Code/URLs are not converted. Plain lines become paragraphs.');
 const title = z.string().trim().min(1).max(500);
 const request = { request_id: z.uuid().describe('Unique request UUID. Reuse the same ID when retrying this exact write.') };
 const target = { note_id: id };
@@ -441,6 +441,30 @@ export function createNotesService(db: Firestore, appUrl: URL) {
       return note && !hidden(note) ? note : null;
     };
 
+    /** The owner may create native links to private notes. Never expose those native IDs in
+     * AI readback, task link lists or history just because the linked-from note is public to AI.
+     * Plain text written by the owner is unchanged; replacing a body still needs explicit consent. */
+    async function visibleContent(content: JSONContent): Promise<JSONContent> {
+      if (actor.seesPrivate) return content;
+      const ids = extractLinkIds(content);
+      if (!ids.length) return content;
+      const allowed = new Set<string>();
+      const validIds = ids.filter(key => id.safeParse(key).success);
+      for (let i = 0; i < validIds.length; i += 100) {
+        const snaps = await db.getAll(...validIds.slice(i, i + 100).map(key => notes.doc(key)));
+        for (const snap of snaps) {
+          const target = visibleNote(snap.id, snap.data() as CloudObject | undefined);
+          if (target && !target.deletedAt) allowed.add(snap.id);
+        }
+      }
+      if (ids.every(key => allowed.has(key))) return content;
+      const redact = (n: JSONContent): JSONContent => {
+        if (n.type === 'objectLink' && !allowed.has(n.attrs?.id)) return { type: 'text', text: '[Unavailable note]' };
+        return n.content ? { ...n, content: n.content.map(redact) } : n;
+      };
+      return redact(content);
+    }
+
     /** Whether a change record may be shown: never when it is about something private, then or now. */
     async function changeVisible(entries: Change[]) {
       if (actor.seesPrivate || !entries.length) return entries.map(() => true);
@@ -479,7 +503,7 @@ export function createNotesService(db: Firestore, appUrl: URL) {
           const log = visibleNote(snap.id, snap.data() as CloudObject | undefined);
           if (!log || log.deletedAt) continue;
           if (recentLogs.length < 7) recentLogs.push({ id: log.id, date: log.dailyDate, url: link(appUrl, log.id) });
-          for (const t of extractTasks(log.content, (key) => `[[${key}]]`)) {
+          for (const t of extractTasks(await visibleContent(log.content), (key) => `[[${key}]]`)) {
             if (!t.aiTodo || t.done || !t.text) continue;
             if (t.aiTodo.kind === 'confirm') waiting++;
             else nextTime.push({ task_id: t.id, text: t.text, since: t.aiTodo.at, note_id: log.id, related_notes: t.aiTodo.notes ?? [] });
@@ -491,19 +515,20 @@ export function createNotesService(db: Firestore, appUrl: URL) {
           'Items in next_time were left for you by earlier sessions: pick them up, and complete them with update_task when done.',
           'Orbit’s To-do and Tasks pages come from to-dos inside notes: read them with list_tasks. The Routines page (recurring habits) is separate: read it with list_routines, check routines off with complete_routine, and add or change them with add_routine and update_routine.',
           'Projects, people, books, ideas and meetings are notes with their own type and fields: list_types names them, search_notes with type_id finds them (for example type_id "project"), and update_note with props changes fields such as a project’s status.',
-          'For native links write [[note_id]] or [[note_id|label]] using an ID from search_notes, #tag for a tag, @YYYY-MM-DD for a date. Code and unknown links stay literal. Names/icons come from the linked note.',
+          'For native links write [[note_id]] or [[note_id|label]] using an ID from search_notes, #tag for a tag (#{fee} for an ambiguous hex-like tag), @YYYY-MM-DD for a date. Code and unknown links stay literal. Names/icons come from the linked note.',
           'The user can make notes and routines private in Orbit. Those are left out of every tool on purpose; do not try to work around it.',
           'Use add_ai_note with a note_id after changing a note, to say what you did and why. Use it without note_id for things every AI app should know. The user can read and edit all of this in Orbit.',
         ].join(' ');
         const ai_workspace = { next_time: nextTime.slice(0, 30), waiting_for_user: waiting, recent_logs: recentLogs };
         if (!handbook || handbook.deletedAt) return { handbook: null, ai_workspace, usage: 'There is no AI handbook yet. ' + usage };
-        return { handbook: { ...await summary(handbook, appUrl), ai_notes: publicAiNotes(handbook), ...textPage(docText(handbook.content, (key) => `[[${key}]]`), 0) }, ai_workspace, usage };
+        return { handbook: { ...await summary(handbook, appUrl), ai_notes: publicAiNotes(handbook), ...textPage(docTextForAi(await visibleContent(handbook.content), (key) => `[[${key}]]`), 0) }, ai_workspace, usage };
       }
       case 'get_note': {
         const input = operations.get_note.input.parse(validation.data);
         const note = decode(input.note_id, (await notes.doc(input.note_id).get()).data() as CloudObject | undefined);
         if (!note || hidden(note)) throw new ApiError(404, 'Note not found.');
-        const rawTasks = extractTasks(note.content, (key) => `[[${key}]]`).slice(0, 100);
+        const content = await visibleContent(note.content);
+        const rawTasks = extractTasks(content, (key) => `[[${key}]]`).slice(0, 100);
         const typeCache = new Map<string, string | null>([[note.id, note.typeId]]);
         const allLinkIds = [...new Set(rawTasks.flatMap((t) => (t.explicitKind ? [] : t.linkIds)))];
         if (allLinkIds.length) await resolveLinkedTypes(allLinkIds, typeCache);
@@ -519,8 +544,8 @@ export function createNotesService(db: Firestore, appUrl: URL) {
         }));
         const titleOf = (key: string) => `[[${key}]]`;
         return {
-          ...await summary(note, appUrl), ...noteDetails(note), ai_notes: publicAiNotes(note), ...textPage(docTextForAi(note.content, titleOf), input.offset),
-          ...(input.offset === 0 ? { blocks: blockOutline(note.content, titleOf) } : {}), tasks,
+          ...await summary(note, appUrl), ...noteDetails(note), ai_notes: publicAiNotes(note), ...textPage(docTextForAi(content, titleOf), input.offset),
+          ...(input.offset === 0 ? { blocks: blockOutline(content, titleOf) } : {}), tasks,
         };
       }
       case 'search_notes': {
@@ -573,7 +598,7 @@ export function createNotesService(db: Firestore, appUrl: URL) {
             const note = visibleNote(row.id, row.data() as CloudObject);
             if (!note || note.deletedAt || note.syncConflictOf) continue;
             typeCache.set(note.id, note.typeId);
-            const tasks = extractTasks(note.content);
+            const tasks = extractTasks(await visibleContent(note.content));
             const offset = resume && row.id === resume[1] && row.get('updatedAt') === resume[0] ? resume[2] : 0;
             const neededLinks = [...new Set(tasks.slice(offset).flatMap((t) => (t.explicitKind ? [] : t.linkIds)))];
             if (neededLinks.length) await resolveLinkedTypes(neededLinks, typeCache);
@@ -686,7 +711,7 @@ export function createNotesService(db: Firestore, appUrl: URL) {
         }
         const previous = change.before_json ? JSON.parse(change.before_json) as Obj : null;
         return { ...publicChange(change, appUrl), before: previous ? {
-          title: previous.title, trashed: !!previous.deletedAt, ...textPage(docText(previous.content, (key) => `[[${key}]]`), input.offset),
+          title: previous.title, trashed: !!previous.deletedAt, ...textPage(docTextForAi(await visibleContent(previous.content), (key) => `[[${key}]]`), input.offset),
         } : null };
       }
     }

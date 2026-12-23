@@ -3,7 +3,7 @@ import cjkFriendly from 'markdown-it-cjk-friendly';
 import type { JSONContent } from '../db/schema';
 import { uid } from './uid';
 import { isTaskTag } from './tagTasks';
-import { referenceAt, type ReferenceOptions } from './orbitReferences';
+import { referenceAt, tagReferenceText, type ReferenceOptions } from './orbitReferences';
 
 /**
  * Markdown → Orbit editor JSON, shared by the editor (paste) and the AI API.
@@ -386,8 +386,17 @@ interface ReferenceEnv extends Env, ReferenceOptions {
 const urlRanges = new WeakMap<object, ReturnType<typeof findUrls>>();
 md.inline.ruler.before('escape', 'orbit_reference', (state, silent) => {
   // During a link-label lookahead, let markdown-it count both nested square brackets.
-  if (silent || state.linkLevel || !['[', '#', '@'].includes(state.src[state.pos])) return false;
-  const ref = referenceAt(state.src, state.pos, state.posMax);
+  if (silent || state.linkLevel) return false;
+  const escaped = state.src[state.pos] === '\\' &&
+    (['#', '@'].includes(state.src[state.pos + 1]) || state.src.startsWith('[[', state.pos + 1));
+  if (!escaped && !['[', '#', '@'].includes(state.src[state.pos])) return false;
+  let ref = referenceAt(state.src, state.pos + (escaped ? 1 : 0), state.posMax);
+  if (escaped) {
+    // Consume a complete escaped reference as one literal, including an alias's tag/date markers.
+    // When not a recognized reference, only unescape that leading marker, like Markdown.
+    const raw = ref?.raw ?? (state.src.startsWith('[[', state.pos + 1) ? '[[' : state.src[state.pos + 1]);
+    ref = { raw: '\\' + raw, node: { type: 'text', text: raw } };
+  }
   if (!ref) return false;
   if (!urlRanges.has(state)) urlRanges.set(state, findUrls(state.src));
   const ranges = urlRanges.get(state)!;
@@ -778,6 +787,7 @@ const LOOKS = [
 export function looksLikeMarkdown(text: string) {
   return text.split(/\r?\n/).some((raw) => {
     const line = raw.trim();
+    if (/\\(?:[#@]|\[\[)/.test(line)) return true;
     if (/[#@]|\[\[/.test(line) && parseInline(line, { hasNote: () => true }).some(n => ['objectLink', 'tag', 'dateRef'].includes(n.type ?? ''))) return true;
     return LOOKS.some((re) => re.test(line)) || /\[[^\]\n]+\]\([^)\s]+\)|\*\*[^*\n]+\*\*|`[^`\n]+`/.test(line);
   });
@@ -814,7 +824,7 @@ function inlineToMarkdown(nodes?: JSONContent[]): string {
     .map((n) => {
       if (n.type === 'hardBreak') return '  \n';
       if (n.type === 'objectLink') return `[[${String(n.attrs?.id ?? n.attrs?.label ?? '')}]]`;
-      if (n.type === 'tag') return `#${String(n.attrs?.name ?? n.attrs?.tag ?? '')}`;
+      if (n.type === 'tag') return tagReferenceText(String(n.attrs?.name ?? n.attrs?.tag ?? ''));
       if (n.type === 'dateRef') return `@${String(n.attrs?.date ?? n.attrs?.label ?? '')}`;
       if (n.type === 'image') {
         const alt = String(n.attrs?.alt ?? '');

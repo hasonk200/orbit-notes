@@ -5,12 +5,18 @@ export interface ReferenceOptions {
   hasNote?: (id: string) => boolean;
 }
 
+/** The signed-in/local owner may link their own private notes, like the manual picker.
+ * AI writes must resolve against the server visibility policy instead. */
 export const availableNoteIds = (objects: ReadonlyArray<{ id: string; deletedAt?: number | null; private?: boolean | null }>) =>
-  new Set(objects.filter(o => !o.deletedAt && !o.private).map(o => o.id));
+  new Set(objects.filter(o => !o.deletedAt).map(o => o.id));
 
 type Reference = { raw: string; node: JSONContent };
 const wiki = /^\[\[([^\s/\\|\[\]\u0000-\u001f\u007f]{1,400})(?:\|[^\[\]\r\n|]{1,500})?\]\]/u;
 const tag = /^#([\p{L}\p{N}_][\p{L}\p{M}\p{N}_-]*(?:\/[\p{L}\p{N}_][\p{L}\p{M}\p{N}_-]*)*)/u;
+const explicitTag = /^#\{([\p{L}\p{N}_][\p{L}\p{M}\p{N}_-]*(?:\/[\p{L}\p{N}_][\p{L}\p{M}\p{N}_-]*)*)\}/u;
+const hex = /^(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
+/** Use braces for names otherwise indistinguishable from CSS colors or plain numeric hashtags. */
+export const tagReferenceText = (name: string) => hex.test(name) || !/\p{L}/u.test(name) ? '#{' + name + '}' : '#' + name;
 const date = /^@(\d{4}-\d{2}-\d{2})(?![\p{L}\p{N}_-])/u;
 const boundary = /[\s([{'"“‘*~（【「『，。；：、！？]/u;
 
@@ -30,9 +36,10 @@ export function referenceAt(src: string, pos: number, max = src.length): Referen
   }
   if (pos && !boundary.test(src[pos - 1])) return;
   if (ch === '#') {
-    const m = tag.exec(src.slice(pos, Math.min(max, pos + 202)));
-    if (!m || m[1].length > 200 || !/\p{L}/u.test(m[1]) ||
-      /^(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(m[1])) return;
+    const part = src.slice(pos, Math.min(max, pos + 204));
+    const forced = explicitTag.exec(part);
+    const m = forced ?? tag.exec(part);
+    if (!m || m[1].length > 200 || (!forced && (!/\p{L}/u.test(m[1]) || hex.test(m[1])))) return;
     return { raw: m[0], node: { type: 'tag', attrs: { name: m[1].toLowerCase() } } };
   }
   const m = date.exec(src.slice(pos, Math.min(max, pos + 13)));

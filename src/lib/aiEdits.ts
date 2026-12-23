@@ -1,5 +1,5 @@
 import type { JSONContent } from '../db/schema';
-import { docText, nodeText } from './content';
+import { nodeTextForAi } from './content';
 
 /**
  * Small, exact edits AI apps make through the Orbit API: replace a piece of text, change a task's
@@ -30,7 +30,7 @@ function blocksOf(doc: JSONContent): Block[] {
         let text = '';
         const pieces: Piece[] = [];
         for (const inline of child.content ?? []) {
-          const value = inline.type === 'text' ? inline.text ?? '' : nodeText(inline, (key) => `[[${key}]]`);
+          const value = inline.type === 'text' ? inline.text ?? '' : nodeTextForAi(inline);
           pieces.push({ node: inline.type === 'text' ? inline : null, start: text.length, end: text.length + value.length });
           text += value;
         }
@@ -76,7 +76,7 @@ function findMatches(blocks: Block[], needle: string): Match[] {
 
 function applyMatch({ block, start, end }: Match, to: string, rich?: JSONContent[]) {
   // Never insert an atom into code or an existing hyperlink.
-  const refs = rich?.some(n => n.type !== 'text') && block.node.type !== 'codeBlock' &&
+  const refs = rich?.length && block.node.type !== 'codeBlock' &&
     !block.pieces.some(p => p.start < end && p.end > start && p.node?.marks?.some(m => m.type === 'code' || m.type === 'link')) ? rich : undefined;
   const inline = block.node.content ?? [];
   const next: JSONContent[] = [];
@@ -226,7 +226,7 @@ export function deleteBlockInDoc(doc: JSONContent, target: { index?: number; anc
       (node.content ?? []).forEach((child, index) => {
         const here = [...path, { parent: node, index }];
         if (TEXTBLOCKS.has(child.type ?? '')) {
-          if (loose(nodeText(child)).text.includes(loose(anchor).text)) hits.push(here);
+          if (loose(nodeTextForAi(child)).text.includes(loose(anchor).text)) hits.push(here);
           return;
         }
         visit(child, here);
@@ -276,7 +276,6 @@ const kindName: Record<string, string> = {
 
 /** Swap blocks without text for their placeholders (at any depth). */
 function withPlaceholders(node: JSONContent): JSONContent {
-  if (node.type === 'dateRef') return { type: 'text', text: '@' + String(node.attrs?.date ?? '') };
   if (!node.content) return node;
   return {
     ...node,
@@ -289,14 +288,14 @@ function withPlaceholders(node: JSONContent): JSONContent {
 
 /** Note text for AI apps, with a placeholder line for each calendar view, live search, image or divider. */
 export function docTextForAi(doc: JSONContent | undefined, titleOf?: (id: string) => string): string {
-  return doc ? docText(withPlaceholders(doc), titleOf) : '';
+  return doc ? nodeTextForAi(withPlaceholders(doc), titleOf).replace(/\n{2,}/g, '\n').trim() : '';
 }
 
 /** The note's top-level blocks, numbered from 1, for delete_block and for finding tables. */
 export function blockOutline(doc: JSONContent | undefined, titleOf?: (id: string) => string, limit = 200) {
   let tablesBefore = 0;
   return (doc?.content ?? []).slice(0, limit).map((node, i) => {
-    const text = placeholder(node) ?? nodeText(node, titleOf).replace(/\s+/g, ' ').trim();
+    const text = placeholder(node) ?? nodeTextForAi(node, titleOf).replace(/\s+/g, ' ').trim();
     const tableNo = tablesBefore + 1;
     tablesBefore += node.type === 'table' ? 1 : tablesOf(node).length;
     return {

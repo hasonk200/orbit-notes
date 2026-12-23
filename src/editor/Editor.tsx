@@ -40,7 +40,7 @@ import { registerDraft } from '../db/drafts';
 import { isAllowedLinkUrl, looksLikeMarkdown, MARKDOWN_LINK_INPUT_RE, markdownToBlocks, referenceInline, repairLooseBoldInDoc } from '../lib/markdown';
 import { openLocalFile } from '../lib/native';
 import { Plugin } from '@tiptap/pm/state';
-import { Fragment, Slice, type Node as PMNode, type Schema } from '@tiptap/pm/model';
+import { DOMSerializer, Fragment, Slice, type Node as PMNode, type Schema } from '@tiptap/pm/model';
 import type { ReferenceOptions } from '../lib/orbitReferences';
 import { Layers, Ungroup } from 'lucide-react';
 
@@ -70,7 +70,7 @@ function referenceSlice(slice: Slice, schema: Schema, refs: ReferenceOptions): S
         kids.push(child);
       } else if (child.isText && /[#@]|\[\[/.test(child.text!)) {
         const inline = referenceInline(child.text!, refs);
-        if (inline.some(n => n.type !== 'text')) {
+        if (inline.some(n => n.type !== 'text') || inline.map(n => n.text ?? '').join('') !== child.text) {
           changed = true;
           kids.push(...inline.map(n => n.type === 'text' ? schema.text(n.text!, child.marks) : schema.nodes[n.type!].create(n.attrs, undefined, child.marks)));
         } else kids.push(child);
@@ -91,25 +91,35 @@ const MarkdownPaste = Extension.create({
   name: 'markdownPaste',
   addProseMirrorPlugins() {
     const editor = this.editor;
+    // data-pm-slice is shared by many editors, so mark OUR clipboard rather than treating
+    // every externally copied ProseMirror paragraph as Orbit-native.
+    const base = DOMSerializer.fromSchema(editor.schema);
+    const clipboardSerializer = new DOMSerializer(base.nodes, base.marks);
+    clipboardSerializer.serializeFragment = (fragment, options, target) => {
+      const dom = base.serializeFragment(fragment, options, target);
+      dom.firstElementChild?.setAttribute('data-orbit-clipboard', '1');
+      return dom;
+    };
     return [
       new Plugin({
         props: {
+          clipboardSerializer,
           handlePaste: (view, event, slice) => {
             const data = event.clipboardData;
             const text = data?.getData('text/plain') ?? '';
-            if (!text || view.state.selection.$from.parent.type.spec.code || editor.isActive('code') || editor.isActive('link')) return false;
-            // Rich text copied from Orbit (data-pm-slice) or structured HTML already has its structure.
+            if ((!text && !data?.getData('text/html')) || view.state.selection.$from.parent.type.spec.code || editor.isActive('code') || editor.isActive('link')) return false;
+            // An Orbit-origin copy (including block selection) is already structured.
             const html = data?.getData('text/html') ?? '';
-            if (html && /data-pm-slice=/i.test(html)) return false;
-            if (!looksLikeMarkdown(text)) return false;
+            if (html && /data-orbit-clipboard=["']1["']/i.test(html)) return false;
             const allowed = availableNoteIds(useData.getState().objects);
             const refs = { hasNote: (id: string) => allowed.has(id) };
-            if (html && /<(h[1-6]|ul|ol|li|table|blockquote|pre)\b/i.test(html)) {
+            if (html) {
               const rich = referenceSlice(slice, view.state.schema, refs);
               if (!rich) return false;
               view.dispatch(view.state.tr.replaceSelection(rich).scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
               return true;
             }
+            if (!looksLikeMarkdown(text)) return false;
             const blocks = markdownToBlocks(text, refs);
             if (!blocks.length) return false;
             try {

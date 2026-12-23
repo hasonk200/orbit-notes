@@ -27,7 +27,7 @@ DB = """async (id) => {
 SEED = """async target => {
   const db=await new Promise((ok,no)=>{const r=indexedDB.open('orbit');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
   const tx=db.transaction('objects','readwrite'), o=tx.objectStore('objects');
-  for(const [id,title,extra] of [[target,'Orbit note',{icon:'✨'}],['qa-source','寫入測試',{}],['qa-private','私密測試',{private:true}]]){
+  for(const [id,title,extra] of [[target,'Orbit note',{icon:'✨'}],['qa-source','寫入測試',{}],['qa-private','私密測試',{private:true}],['qa-trash','垃圾桶',{deletedAt:123}]]){
     o.put({id,title,typeId:'page',createdAt:1,updatedAt:1,content:{type:'doc',content:[{type:'paragraph'}]},tags:[],props:{},...extra});
   }
   await new Promise((ok,no)=>{tx.oncomplete=ok;tx.onerror=()=>no(tx.error)});db.close();
@@ -46,6 +46,34 @@ def run(browser, url, mobile):
     editor=page.locator('.ProseMirror[contenteditable="true"]').last
     expect(editor).to_be_visible()
     editor.click()
+    editor.evaluate(PASTE,{'text':'今日支出：收據 #支出','html':'<p><strong>今日支出</strong>：<a href="https://bank.example"><em>收據</em></a> #支出</p>'})
+    expect(editor.locator('strong')).to_have_text('今日支出')
+    expect(editor.locator('a[href="https://bank.example"] em')).to_have_text('收據')
+    expect(editor.locator('.tag-chip')).to_have_text('#支出')
+    editor.press('Control+a');editor.press('Backspace')
+    editor.evaluate(PASTE,{'text':'筆記：[[unknown]]','html':'<p><strong>筆記</strong>：[[unknown]]</p>'})
+    expect(editor.locator('strong')).to_have_text('筆記')
+    expect(editor).to_contain_text('[[unknown]]')
+    editor.press('Control+a');editor.press('Backspace')
+    editor.evaluate(PASTE,{'text':r'原文 \#支出 \@2028-02-29 \[[qa-private]]','html':r'<p><em>原文</em> \#支出 \@2028-02-29 \[[qa-private]]</p>'})
+    expect(editor.locator('em')).to_have_text('原文')
+    expect(editor).to_contain_text('原文 #支出 @2028-02-29 [[qa-private]]')
+    expect(editor.locator('.tag-chip,.date-chip,.olink-pill')).to_have_count(0)
+    editor.press('Control+a');editor.press('Backspace')
+    editor.evaluate(PASTE,{'text':'外來 #支出','html':"<p data-pm-slice='1 1 []'><strong>外來</strong> #支出</p>"})
+    expect(editor.locator('strong')).to_have_text('外來')
+    expect(editor.locator('.tag-chip')).to_have_text('#支出')
+    editor.press('Control+a');editor.press('Backspace')
+    # Real copy handler tags Orbit clipboard: escaped literal text must not become a chip when re-pasted.
+    editor.evaluate(PASTE,{'text':r'\#支出','html':None})
+    expect(editor).to_have_text('#支出')
+    editor.press('Control+a')
+    own=editor.evaluate('''el=>{const d=new DataTransfer();el.dispatchEvent(new ClipboardEvent('copy',{clipboardData:d,bubbles:true,cancelable:true}));return {text:d.getData('text/plain'),html:d.getData('text/html')}}''')
+    assert 'data-orbit-clipboard="1"' in own['html'],own
+    editor.press('Backspace');editor.evaluate(PASTE,own)
+    expect(editor).to_have_text('#支出')
+    expect(editor.locator('.tag-chip')).to_have_count(0)
+    editor.press('Control+a');editor.press('Backspace')
     text=f'筆記：[[{TARGET}|刻意過期的別名]]，#支出 @2028-02-29'
     editor.evaluate(PASTE,{'text':text,'html':None})
     pill=editor.locator('.olink-pill')
@@ -56,11 +84,12 @@ def run(browser, url, mobile):
     expect(editor.locator('.date-chip')).to_have_count(1)
     expect(editor).not_to_contain_text(TARGET)
     editor.press('End');editor.press('Enter')
-    editor.evaluate(PASTE,{'text':'[[qa-private]] [[qa-missing]]','html':None})
-    expect(editor).to_contain_text('[[qa-private]] [[qa-missing]]')
+    editor.evaluate(PASTE,{'text':'[[qa-private]] [[qa-missing]] [[qa-trash]]','html':None})
+    expect(editor.locator('.olink-pill').filter(has_text='私密測試')).to_have_count(1)
+    expect(editor).to_contain_text('[[qa-missing]] [[qa-trash]]')
     expect(page.locator('.suggest-list')).to_have_count(0)
     editor.press('End');editor.press('Enter')
-    expect(editor.locator('.olink-pill')).to_have_count(1)
+    expect(editor.locator('.olink-pill')).to_have_count(2)
     editor.evaluate(PASTE,{'text':'記錄：#收據','html':'<ul><li><strong>記錄：</strong>#收據</li></ul>'})
     expect(editor.locator('ul li .tag-chip')).to_have_text('#收據')
     expect(editor.locator('ul li strong')).to_have_text('記錄：')
@@ -71,12 +100,16 @@ def run(browser, url, mobile):
         if '收據' in saved['note']['tags'] or time.monotonic()>=until: break
         time.sleep(.05)
     assert sorted(saved['note']['tags'])==sorted(['支出','收據']),saved['note']
-    assert {x['toId'] for x in saved['links'] if x['fromId']=='qa-source'}=={TARGET}
+    assert {x['toId'] for x in saved['links'] if x['fromId']=='qa-source'}=={TARGET,'qa-private'}
     page.reload()
+    pill=editor.locator('.olink-pill').filter(has_text='Orbit note')
     expect(pill.locator('.olink-title')).to_have_text('Orbit note')
     if out:=os.environ.get('ORBIT_QA_SCREENSHOTS'):
         Path(out).mkdir(parents=True,exist_ok=True)
         page.screenshot(path=str(Path(out)/('mobile.png' if mobile else 'desktop.png')))
+    editor.locator('.olink-pill').filter(has_text='私密測試').click()
+    expect(page).to_have_url(url+'/o/qa-private')
+    page.locator('.backlink-title').filter(has_text='寫入測試').click()
     pill.click()
     expect(page).to_have_url(url+'/o/'+TARGET)
     expect(page.locator('.backlink-title').filter(has_text='寫入測試')).to_have_count(1)

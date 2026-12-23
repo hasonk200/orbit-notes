@@ -1,5 +1,6 @@
 import type { AiTodo, JSONContent, TaskKind, TaskPriority, TaskStatus } from '../db/schema';
 import { uid } from './uid';
+import { tagReferenceText } from './orbitReferences';
 import { resolveTaskStatus } from './tasks';
 import { parseAiTodo } from './spaces';
 import { eachTaggedLine, isTaskTag, lineDate, setLineDue, setLineText, tagTaskKind, tagTaskName, taskTagOf } from './tagTasks';
@@ -13,14 +14,14 @@ export function walk(node: JSONContent | undefined, fn: (n: JSONContent, parent?
 }
 
 /** Plain text of a node; object links resolved through `titleOf` when given. */
-export function nodeText(node: JSONContent | undefined, titleOf?: (id: string) => string): string {
+export function nodeText(node: JSONContent | undefined, titleOf?: (id: string) => string, referenceSyntax = false): string {
   if (!node) return '';
   if (node.type === 'text') return node.text ?? '';
   if (node.type === 'objectLink') return titleOf ? titleOf(node.attrs?.id) : '';
-  if (node.type === 'tag') return '#' + (node.attrs?.name ?? '');
-  if (node.type === 'dateRef') return node.attrs?.date ?? '';
+  if (node.type === 'tag') return referenceSyntax ? tagReferenceText(node.attrs?.name ?? '') : '#' + (node.attrs?.name ?? '');
+  if (node.type === 'dateRef') return (referenceSyntax ? '@' : '') + (node.attrs?.date ?? '');
   if (node.type === 'hardBreak') return ' ';
-  const inner = (node.content ?? []).map((c) => nodeText(c, titleOf));
+  const inner = (node.content ?? []).map((c) => nodeText(c, titleOf, referenceSyntax));
   if (node.type === 'toggle' || node.type === 'blockGroup') {
     const head = String(node.attrs?.title ?? '').trim();
     const body = inner.join('\n').trim();
@@ -30,6 +31,10 @@ export function nodeText(node: JSONContent | undefined, titleOf?: (id: string) =
   const isBlockContainer = ['doc', 'bulletList', 'orderedList', 'taskList', 'listItem', 'taskItem', 'blockquote', 'callout', 'blockGroup', 'table'].includes(node.type ?? '');
   return inner.join(isBlockContainer ? '\n' : '');
 }
+
+/** The canonical read/anchor spelling for AI edits; human search and task display stay unchanged. */
+export const nodeTextForAi = (node: JSONContent | undefined, titleOf = (id: string) => `[[${id}]]`) =>
+  nodeText(node, titleOf, true);
 
 export function docText(doc: JSONContent | undefined, titleOf?: (id: string) => string) {
   return nodeText(doc, titleOf).replace(/\n{2,}/g, '\n').trim();

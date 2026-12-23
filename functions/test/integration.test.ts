@@ -926,3 +926,57 @@ test('HTTP and MCP write native Orbit chips, indexed tags and read-back referenc
   assert.equal(updated.due,'2028-03-02');
   assert.equal(updated.priority,'high');
 });
+
+test('reference review: canonical date anchors, literal escapes, and native private links never reveal targets to AI', { skip: !emulators }, async () => {
+  const user = await account();
+  const writer = (await manage(user.idToken, '/connections', { name: 'Review fixture', scope: 'write' }, 201)).token;
+  const get = (id: string) => api(writer, 'get_note', { note_id: id });
+  const objects = db.collection('users').doc(user.localId).collection('objects');
+  const raw = async (id: string) => JSON.parse((await objects.doc(id).get()).data()!.json);
+  const privateId = (await api(writer,'create_note',{...write(),title:'SENSITIVE title',text:'SENSITIVE body'})).note_id;
+  await objects.doc(privateId).update({json:JSON.stringify({...await raw(privateId),private:true})});
+  const note = (await api(writer,'create_note',{...write(),title:'Review source',text:'交租 @2028-02-29 #{fee}\nReplace\nLiteral\n\n| 日期 | 項目 |\n| --- | --- |\n| empty | other |'})).note_id;
+  const update = async (arg: object) => api(writer,'update_note',{...write(),note_id:note,version:(await get(note)).version,...arg});
+  let view = await get(note);
+  const anchor = view.text.split('\n')[0];
+  assert.equal(anchor,'交租 @2028-02-29 #{fee}');
+  assert.equal(view.blocks[0].text,anchor);
+  const rpc = await connectMcp(writer);
+  try {
+    const inserted = await rpc.callTool({name:'update_note',arguments:{...write(),note_id:note,version:view.version,insert_text:{anchor,text:'Receipt'}}});
+    assert.ok(!inserted.isError,JSON.stringify(inserted));
+  } finally { await rpc.close(); }
+  assert.match((await get(note)).text,/交租 @2028-02-29 #\{fee\}\nReceipt/);
+  await update({delete_block:{anchor}});
+  assert.doesNotMatch((await get(note)).text,/交租/);
+  const escaped = String.raw`\#支出 \@2028-02-29 \[[`+privateId+']]';
+  const literal = '#支出 @2028-02-29 [['+privateId+']]';
+  await update({replace_text:{from:'Replace',to:escaped,format:'orbit'}});
+  await update({replace_text:{from:'Literal',to:escaped}});
+  await update({set_table_cell:{table:1,row:2,column:1,text:escaped,format:'orbit'}});
+  const task = await api(writer,'add_task',{...write(),note_id:note,text:escaped,due:'2028-03-02',priority:'high'});
+  let taskView=(await get(note)).tasks.find((t:any)=>t.id===task.task_id);
+  assert.equal(taskView.text,literal);
+  await api(writer,'update_task',{...write(),note_id:note,version:(await get(note)).version,task_id:task.task_id,text:escaped});
+  taskView=(await get(note)).tasks.find((t:any)=>t.id===task.task_id);
+  assert.equal(taskView.text,literal);
+  const walk = (n:any): any[] => [n,...(n.content??[]).flatMap(walk)];
+  let nodes=walk((await raw(note)).content);
+  const paragraphs = nodes.filter(n=>n.type==='paragraph').map(n=>(n.content??[]).map((c:any)=>c.text??'').join(''));
+  assert.equal(paragraphs.filter(t=>t===literal).length,3);
+  assert.ok(nodes.some(n=>n.text===escaped));
+  assert.equal(nodes.filter(n=>['tag','dateRef','objectLink'].includes(n.type)).length,0);
+  // Simulate the signed-in owner's existing native link capability, not AI writes or actual notes.
+  const ownerSource = (await api(writer,'create_note',{...write(),title:'Owner link fixture',text:'- [ ] Owner task'})).note_id;
+  const stored=await raw(ownerSource);
+  stored.content.content[0].content[0].content[0].content.push({type:'text',text:' '},{type:'objectLink',attrs:{id:privateId,display:'inline'}});
+  await objects.doc(ownerSource).update({json:JSON.stringify(stored)});
+  const read=await get(ownerSource);
+  assert.match(read.text,/\[Unavailable note\]/);
+  assert.ok(!JSON.stringify(read).includes(privateId));
+  assert.ok(!JSON.stringify(read).includes('SENSITIVE'));
+  const tasks = (await api(writer,'list_tasks',{})).tasks.filter((t:any)=>t.note_id===ownerSource);
+  assert.ok(tasks.length);
+  assert.ok(!JSON.stringify(tasks).includes(privateId));
+  assert.ok(JSON.stringify(await raw(ownerSource)).includes(privateId),'owner stored native link is intact');
+});

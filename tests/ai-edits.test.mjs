@@ -6,6 +6,8 @@ const vite = await createServer({ configFile: false, appType: 'custom', server: 
 after(() => vite.close());
 const E = await vite.ssrLoadModule('/src/lib/aiEdits.ts');
 const { docText } = await vite.ssrLoadModule('/src/lib/content.ts');
+const { referenceInline } = await vite.ssrLoadModule('/src/lib/markdown.ts');
+const { insertMarkdown } = await vite.ssrLoadModule('/src/lib/insertMarkdown.ts');
 
 const t = (text, marks) => ({ type: 'text', text, ...(marks ? { marks } : {}) });
 const p = (...content) => ({ type: 'paragraph', content });
@@ -71,4 +73,34 @@ test('get_note text shows blocks without text, and the outline numbers blocks an
   assert.deepEqual(outline.map((b) => [b.index, b.kind]), [[1, 'heading'], [2, 'calendar view'], [3, 'table'], [4, 'image']]);
   assert.equal(outline[2].table, 1);
   assert.equal(outline[2].columns, 2);
+});
+
+test('the date-bearing line copied from get_note works as an insertion anchor', () => {
+  const d = doc(p(t('交租 '), { type: 'dateRef', attrs: { date: '2028-02-29' } }));
+  const anchor = E.docTextForAi(d);
+  assert.equal(anchor, '交租 @2028-02-29');
+  assert.equal(E.docTextForAi(insertMarkdown(d, anchor, 'Receipt')), anchor + '\nReceipt');
+});
+test('the date-bearing line copied from get_note works as a delete anchor and appears in the outline', () => {
+  const d = doc(p(t('交租 '), { type: 'dateRef', attrs: { date: '2028-02-29' } }), p(t('Other')));
+  const anchor = E.docTextForAi(d).split('\n')[0];
+  assert.equal(E.docTextForAi(E.deleteBlockInDoc(d, { anchor })), 'Other');
+  assert.equal(E.blockOutline(d)[0].text, anchor);
+});
+
+test('get_note, outline, and anchors use the same syntax even with a native link and explicit ambiguous tag', () => {
+  const d = doc(p(t('交租 '), { type: 'objectLink', attrs: { id: 'fixture' } }, t(' '), { type: 'tag', attrs: { name: 'fee' } }, t(' '), { type: 'dateRef', attrs: { date: '2028-02-29' } }));
+  const anchor = E.docTextForAi(d);
+  assert.equal(anchor, '交租 [[fixture]] #{fee} @2028-02-29');
+  assert.equal(E.blockOutline(d)[0].text, anchor);
+  assert.equal(E.docTextForAi(insertMarkdown(d, anchor, 'Receipt')), anchor + '\nReceipt');
+  assert.equal(E.docTextForAi(E.deleteBlockInDoc(d, { anchor })), '');
+});
+test('exact replace converts escaped literal markers only when explicitly in Orbit mode', () => {
+  const d = doc(p(t('Old')));
+  const text = String.raw`\#支出 \@2028-02-29`;
+  assert.equal(docText(E.replaceTextInDoc(d, 'Old', text)), text);
+  assert.equal(docText(E.replaceTextInDoc(d, 'Old', text, undefined, referenceInline(text))), '#支出 @2028-02-29');
+  const c = doc({ type: 'codeBlock', content: [t('Old')] });
+  assert.equal(docText(E.replaceTextInDoc(c, 'Old', text, undefined, referenceInline(text))), text);
 });
