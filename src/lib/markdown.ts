@@ -1,7 +1,9 @@
-import MarkdownIt, { type Token } from 'markdown-it';
+import MarkdownIt, { type Env, type Token } from 'markdown-it';
 import cjkFriendly from 'markdown-it-cjk-friendly';
 import type { JSONContent } from '../db/schema';
 import { uid } from './uid';
+import { isTaskTag } from './tagTasks';
+import { referenceAt, type ReferenceOptions } from './orbitReferences';
 
 /**
  * Markdown → Orbit editor JSON, shared by the editor (paste) and the AI API.
@@ -376,6 +378,68 @@ function textNodes(text: string, marks: Mark[], out: JSONContent[]) {
   if (at < text.length) node(text.slice(at), marks);
 }
 
+// The rule runs while Markdown still knows which punctuation was escaped. Searching the
+// final text nodes would turn literal examples, link labels and escaped characters into chips.
+interface ReferenceEnv extends Env, ReferenceOptions {
+  onReference?: (source: string, pos: number, raw: string, node: JSONContent) => void;
+}
+const urlRanges = new WeakMap<object, ReturnType<typeof findUrls>>();
+md.inline.ruler.before('escape', 'orbit_reference', (state, silent) => {
+  // During a link-label lookahead, let markdown-it count both nested square brackets.
+  if (silent || state.linkLevel || !['[', '#', '@'].includes(state.src[state.pos])) return false;
+  const ref = referenceAt(state.src, state.pos, state.posMax);
+  if (!ref) return false;
+  if (!urlRanges.has(state)) urlRanges.set(state, findUrls(state.src));
+  const ranges = urlRanges.get(state)!;
+  let lo = 0, hi = ranges.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (ranges[mid].end <= state.pos) lo = mid + 1; else hi = mid;
+  }
+  if (ranges[lo]?.start <= state.pos) return false;
+  if (!silent) {
+    const env: ReferenceEnv = state.env ?? {};
+    env.onReference?.(state.src, state.pos, ref.raw, ref.node);
+    const token = state.push('orbit_reference', '', 0);
+    token.content = ref.raw;
+    if (ref.node.type !== 'objectLink' || env.hasNote?.(ref.node.attrs!.id)) token.meta = ref.node;
+  }
+  state.pos += ref.raw.length;
+  return true;
+});
+
+/** IDs actually used outside code, escapes and URLs. The server bulk-reads only these. */
+export function markdownNoteIds(src: string, inline = false): string[] {
+  if (!src.includes('[[')) return [];
+  const ids = new Set<string>();
+  const options = { hasNote: () => true };
+  const tokens = inline ? md.parseInline(src, options) : md.parse(prepare(src).text, options);
+  for (const block of tokens) {
+    for (const token of block.type === 'inline' ? block.children ?? [] : []) {
+      const node = token.meta as JSONContent | null;
+      if (token.type === 'orbit_reference' && node?.type === 'objectLink' && node.attrs?.id) ids.add(node.attrs.id);
+    }
+  }
+  return [...ids];
+}
+
+/** Exact edits and task names are plain text: only replace explicit references, not other Markdown. */
+export function referenceInline(src: string, options: ReferenceOptions = {}): JSONContent[] {
+  if (!/[#@]|\[\[/.test(src)) return src ? [{ type: 'text', text: src }] : [];
+  const out: JSONContent[] = [];
+  let last = 0;
+  const env: ReferenceEnv = { ...options, onReference: (source, pos, raw, node) => {
+    if (source !== src || pos < last || (node.type === 'objectLink' && !options.hasNote?.(node.attrs!.id))) return;
+    if (pos > last) out.push({ type: 'text', text: src.slice(last, pos) });
+    // Exact edits don't reassign IDs on the rest of the user's document.
+    out.push(isTaskTag(node) ? { ...node, attrs: { ...node.attrs, taskId: uid() } } : node);
+    last = pos + raw.length;
+  } };
+  md.parseInline(src, env);
+  if (last < src.length) out.push({ type: 'text', text: src.slice(last) });
+  return out;
+}
+
 // ---------- Inline ----------
 
 const BREAK: JSONContent = { type: '__break' };
@@ -390,6 +454,10 @@ function inlineNodes(tokens: Token[]): JSONContent[] {
   };
   for (const t of tokens) {
     switch (t.type) {
+      case 'orbit_reference':
+        if (t.meta) out.push({ ...t.meta, ...(marks.length ? { marks: [...marks] } : {}) });
+        else textNodes(t.content, marks, out);
+        break;
       case 'text':
       case 'text_special':
         textNodes(t.content, marks, out);
@@ -459,8 +527,8 @@ function splitLines(nodes: JSONContent[]): JSONContent[][] {
 const joinLines = (nodes: JSONContent[]) => nodes.map((n) => (n === BREAK ? { type: 'text', text: ' ' } : n));
 
 /** Inline Markdown → text nodes with marks (line breaks become spaces). */
-export function parseInline(src: string): JSONContent[] {
-  const tokens = md.parseInline(normalizeLooseBold(src), {})[0]?.children ?? [];
+export function parseInline(src: string, options: ReferenceOptions = {}): JSONContent[] {
+  const tokens = md.parseInline(normalizeLooseBold(src), { ...options })[0]?.children ?? [];
   return joinLines(inlineNodes(tokens));
 }
 
@@ -686,10 +754,10 @@ class Converter {
 }
 
 /** Convert Markdown (or plain text) to the editor's block nodes. Empty input gives []. */
-export function markdownToBlocks(markdown: string): JSONContent[] {
+export function markdownToBlocks(markdown: string, options: ReferenceOptions = {}): JSONContent[] {
   if (!markdown.trim()) return [];
   const { text, synthetic } = prepare(markdown);
-  const tokens = md.parse(text, {});
+  const tokens = md.parse(text, { ...options });
   return new Converter(tokens, text.split('\n'), synthetic).blocks(0, null, true)[0];
 }
 
@@ -710,6 +778,7 @@ const LOOKS = [
 export function looksLikeMarkdown(text: string) {
   return text.split(/\r?\n/).some((raw) => {
     const line = raw.trim();
+    if (/[#@]|\[\[/.test(line) && parseInline(line, { hasNote: () => true }).some(n => ['objectLink', 'tag', 'dateRef'].includes(n.type ?? ''))) return true;
     return LOOKS.some((re) => re.test(line)) || /\[[^\]\n]+\]\([^)\s]+\)|\*\*[^*\n]+\*\*|`[^`\n]+`/.test(line);
   });
 }
@@ -724,14 +793,29 @@ function escapeCode(text: string): string {
   return `${fence}${pad}${text}${pad}${fence}`;
 }
 
+function escapeLiteralReferences(text: string): string {
+  if (!/[#@]|\[\[/.test(text)) return text;
+  const pieces: string[] = [];
+  let from = 0;
+  // Read from the stored literal: no lookups, and no suggestion that can create an object.
+  for (let i = 0; i < text.length; i++) {
+    const ref = referenceAt(text, i);
+    if (!ref || ref.node.type === 'text') continue;
+    pieces.push(text.slice(from, i), String.fromCharCode(92), ref.raw);
+    from = i + ref.raw.length;
+    i = from - 1;
+  }
+  return pieces.join('') + text.slice(from);
+}
+
 function inlineToMarkdown(nodes?: JSONContent[]): string {
   if (!nodes?.length) return '';
   return nodes
     .map((n) => {
       if (n.type === 'hardBreak') return '  \n';
-      if (n.type === 'objectLink') return `[[${String(n.attrs?.label ?? n.attrs?.id ?? '')}]]`;
-      if (n.type === 'tag') return `#${String(n.attrs?.tag ?? '')}`;
-      if (n.type === 'dateRef') return `@${String(n.attrs?.label ?? n.attrs?.date ?? '')}`;
+      if (n.type === 'objectLink') return `[[${String(n.attrs?.id ?? n.attrs?.label ?? '')}]]`;
+      if (n.type === 'tag') return `#${String(n.attrs?.name ?? n.attrs?.tag ?? '')}`;
+      if (n.type === 'dateRef') return `@${String(n.attrs?.date ?? n.attrs?.label ?? '')}`;
       if (n.type === 'image') {
         const alt = String(n.attrs?.alt ?? '');
         const src = String(n.attrs?.src ?? '');
@@ -745,6 +829,7 @@ function inlineToMarkdown(nodes?: JSONContent[]): string {
       if (code) {
         s = escapeCode(s);
       } else {
+        if (!link) s = escapeLiteralReferences(s);
         if (marks.some((m) => m.type === 'bold')) s = `**${s}**`;
         if (marks.some((m) => m.type === 'italic')) s = `*${s}*`;
         if (marks.some((m) => m.type === 'strike')) s = `~~${s}~~`;

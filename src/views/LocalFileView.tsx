@@ -3,6 +3,7 @@ import { askConfirm } from '../components/ConfirmDialog';
 import { useNavigate } from 'react-router-dom';
 import { Check, FilePlus2, FolderOpen, HardDrive, Orbit, RefreshCw, Save, X } from 'lucide-react';
 import type { JSONContent } from '../db/schema';
+import { localReferenceOptions } from '../db/markdownReferences';
 import { createObject } from '../db/indexers';
 import { blocksToMarkdown, markdownToBlocks } from '../lib/markdown';
 import { calendarTypeName } from '../editor/extensions/CalendarBlock';
@@ -84,7 +85,7 @@ export function LocalFileView({ path }: { path: string | null }) {
     setNotice(null);
     try {
       const text = await readLocalMarkdown(target);
-      const blocks = markdownToBlocks(text);
+      const blocks = markdownToBlocks(text, await localReferenceOptions(text));
       const parsed: JSONContent = { type: 'doc', content: blocks.length ? blocks : [{ type: 'paragraph' }] };
       latestDocRef.current = parsed;
       setDoc(parsed);

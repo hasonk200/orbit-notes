@@ -10,7 +10,7 @@ const NAMES: Record<string, TaskKind> = { '待辦': 'todo', todo: 'todo', '專�
 const norm = (name: unknown) => String(name ?? '').trim().replace(/^#/, '').toLowerCase();
 
 /** The kind of task a tag name stands for, or null for an ordinary tag. */
-export const tagTaskKind = (name: unknown): TaskKind | null => NAMES[norm(name)] ?? null;
+export const tagTaskKind = (name: unknown): TaskKind | null => Object.prototype.hasOwnProperty.call(NAMES, norm(name)) ? NAMES[norm(name)] : null;
 
 export const isTaskTag = (n: JSONContent | undefined): boolean => n?.type === 'tag' && tagTaskKind(n.attrs?.name) !== null;
 

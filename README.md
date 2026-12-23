@@ -69,3 +69,5 @@ npm exec --yes --package=firebase-tools -- firebase emulators:exec --project dem
 ```
 
 The emulator tests create temporary accounts and cover API permissions, account isolation, version checks, safe retries, undo and the MCP OAuth connection.
+
+- [Native note links, tags and dates in AI writes, paste and Markdown](docs/NATIVE_REFERENCES.md)

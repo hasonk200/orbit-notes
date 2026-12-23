@@ -4,7 +4,8 @@ import { z } from 'zod';
 import type { AiNote, CollectionRec, JSONContent, Obj, ObjType } from '../../src/db/schema';
 import { assignTaskIds, docText, emptyDoc, extractTags, extractTasks, patchTaskInDoc, walk } from '../../src/lib/content';
 import { dailyTitle } from '../../src/lib/dates';
-import { markdownToBlocks } from '../../src/lib/markdown';
+import { markdownNoteIds, markdownToBlocks, referenceInline } from '../../src/lib/markdown';
+import type { ReferenceOptions } from '../../src/lib/orbitReferences';
 import { InsertError, insertMarkdown } from '../../src/lib/insertMarkdown';
 import { blockOutline, deleteBlockInDoc, docTextForAi, EditError, replaceTextInDoc, setTableCellInDoc, setTaskTextInDoc } from '../../src/lib/aiEdits';
 import { appendAiNote, HANDBOOK_ID, handbookTemplate, handbookTitle, MAX_AI_NOTE_LENGTH } from '../../src/lib/aiNotes';
@@ -36,7 +37,7 @@ const id = z.string().regex(/^[^/\x00-\x1f\x7f]+$/u).max(400).refine((value) => 
 const date = z.iso.date();
 const page = z.number().int().min(1).max(50).default(20);
 const text = z.string().trim().min(1).max(20000);
-const markdown = z.string().trim().min(1).max(100000).describe('Markdown: # headings, - bullets, 1. numbered, - [ ] / - [x] to-dos, > quotes, ``` code, | tables |, **bold**, *italic*, `code`, [text](url). Plain lines become paragraphs.');
+const markdown = z.string().trim().min(1).max(100000).describe('Markdown: # headings, - bullets, 1. numbered, - [ ] / - [x] to-dos, > quotes, ``` code, | tables |, **bold**, *italic*, `code`, [text](url). Use [[note_id]] or [[note_id|label]] for existing visible objects, #tag for tags and @YYYY-MM-DD for date chips. Unknown references stay literal; no note is created by a link. Code/URLs are not converted. Plain lines become paragraphs.');
 const title = z.string().trim().min(1).max(500);
 const request = { request_id: z.uuid().describe('Unique request UUID. Reuse the same ID when retrying this exact write.') };
 const target = { note_id: id };
@@ -120,6 +121,7 @@ export const operations = {
   update_note: { description: 'Change a note without touching the rest of it. Use at most one content change: insert_text adds Markdown right after (or before) the line that contains a unique fragment, which is how to add lines in the middle of a note; replace_text swaps a text fragment inside one line (it may cross bold or italic text, works in to-do items and table cells, but not across a link, tag or date; pass occurrence when the fragment appears more than once); set_table_cell sets one table cell by table, row and column number; delete_block removes one block, by its index from get_note’s blocks (any block: a table, a calendar view, an image) or by a fragment of one line (paragraph, heading, list or to-do item); replace_body rewrites the whole body from Markdown and drops links to other notes, tags, dates, supertag fields and task details that the new Markdown does not repeat. title renames the note, and props sets its fields (such as a project’s status or due date; see list_types). Every change can be undone with undo_change.', input: z.object({
     ...request, ...existing, title: title.optional(), props: props.optional(), replace_text: z.object({
       from: text, to: z.string().max(20000),
+      format: z.enum(['plain', 'orbit']).default('plain').describe('Keep replacement text literal by default. Choose "orbit" to insert object, tag and date chips in the replacement only.'),
       occurrence: z.number().int().min(1).max(1000).optional().describe('Which match to change when the text appears more than once, 1 = first in reading order.'),
     }).optional(),
     set_table_cell: z.object({
@@ -127,6 +129,7 @@ export const operations = {
       row: z.number().int().min(1).max(5000).describe('Row number; the header row is 1.'),
       column: z.number().int().min(1).max(100),
       text: z.string().max(5000).describe('The cell’s new text, one line. An empty string clears the cell.'),
+      format: z.enum(['plain', 'orbit']).default('plain').describe('Set to "orbit" to interpret explicit reference syntax; the default is literal.'),
     }).optional(),
     delete_block: z.object({
       index: z.number().int().min(1).max(100000).optional().describe('A top-level block number from get_note’s blocks.'),
@@ -148,7 +151,7 @@ export const operations = {
     ai_note_id: z.string().min(1).max(200), text: z.string().trim().min(1).max(MAX_AI_NOTE_LENGTH).optional().describe('The corrected text.'),
     delete: z.boolean().optional().describe('true to delete the AI note.'),
   }).refine((input) => (input.text !== undefined) !== (input.delete === true), 'Give either text or delete: true.'), write: true },
-  add_task: { description: 'Add a linked to-do or project task inside a source note so it appears in Orbit. Set ai_todo to make it one of the AI workspace’s to-dos: "confirm" when the user needs to check something, "next" for work you leave for the next AI session.', input: z.object({
+  add_task: { description: 'Add a linked to-do or project task inside a source note so it appears in Orbit. The name accepts [[note_id]], #tag and @YYYY-MM-DD. Set ai_todo to make it one of the AI workspace’s to-dos: "confirm" when the user needs to check something, "next" for work you leave for the next AI session.', input: z.object({
     ...request, ...target, text: z.string().trim().min(1).max(2000), ...taskFields,
     ai_todo: aiTodoKind.optional(), date: date.optional().describe('With ai_todo: today’s date in the user’s local calendar.'),
   }), write: true },
@@ -372,15 +375,15 @@ function routineFrom(base: RoutineRec, input: RoutineInput, now: number): Routin
   });
 }
 
-function appendText(content: JSONContent, body: string): JSONContent {
-  const added = markdownToBlocks(body);
+function appendText(content: JSONContent, body: string, refs: ReferenceOptions): JSONContent {
+  const added = markdownToBlocks(body, refs);
   const blocks = content.content ?? [];
   const empty = blocks.length === 1 && blocks[0].type === 'paragraph' && !blocks[0].content?.length;
   return assignTaskIds({ ...content, content: [...(empty ? [] : blocks), ...added] });
 }
 
-function replaceBody(content: JSONContent, body: string): JSONContent {
-  const blocks = markdownToBlocks(body);
+function replaceBody(content: JSONContent, body: string, refs: ReferenceOptions): JSONContent {
+  const blocks = markdownToBlocks(body, refs);
   return assignTaskIds({ ...content, content: blocks.length ? blocks : [{ type: 'paragraph' }] });
 }
 
@@ -394,9 +397,9 @@ function edit<T>(run: () => T): T {
   }
 }
 
-function insertText(content: JSONContent, anchor: string, body: string, position: 'after' | 'before') {
+function insertText(content: JSONContent, anchor: string, body: string, position: 'after' | 'before', refs: ReferenceOptions) {
   try {
-    return assignTaskIds(insertMarkdown(content, anchor, body, position));
+    return assignTaskIds(insertMarkdown(content, anchor, body, position, refs));
   } catch (error) {
     if (!(error instanceof InsertError)) throw error;
     if (error.reason === 'not-found') throw new ApiError(409, 'No line in the note contains the anchor text. Read the note again and copy a fragment from the line you mean.');
@@ -488,6 +491,7 @@ export function createNotesService(db: Firestore, appUrl: URL) {
           'Items in next_time were left for you by earlier sessions: pick them up, and complete them with update_task when done.',
           'Orbit’s To-do and Tasks pages come from to-dos inside notes: read them with list_tasks. The Routines page (recurring habits) is separate: read it with list_routines, check routines off with complete_routine, and add or change them with add_routine and update_routine.',
           'Projects, people, books, ideas and meetings are notes with their own type and fields: list_types names them, search_notes with type_id finds them (for example type_id "project"), and update_note with props changes fields such as a project’s status.',
+          'For native links write [[note_id]] or [[note_id|label]] using an ID from search_notes, #tag for a tag, @YYYY-MM-DD for a date. Code and unknown links stay literal. Names/icons come from the linked note.',
           'The user can make notes and routines private in Orbit. Those are left out of every tool on purpose; do not try to work around it.',
           'Use add_ai_note with a note_id after changing a note, to say what you did and why. Use it without note_id for things every AI app should know. The user can read and edit all of this in Orbit.',
         ].join(' ');
@@ -816,6 +820,20 @@ export function createNotesService(db: Firestore, appUrl: URL) {
         const missing = unique.filter((nid, i) => !visibleNote(nid, found[i].data() as CloudObject | undefined));
         if (missing.length) throw new ApiError(404, 'These notes were not found: ' + missing.join(', ') + '.');
       }
+      // Resolve only references in the NEW text, never the existing document. Read the same
+      // account inside the mutation transaction, so visibility changes invalidate and retry it.
+      async function refsFor(body: string, inline = false): Promise<ReferenceOptions> {
+        const ids = markdownNoteIds(body, inline);
+        if (ids.length > 100) throw new ApiError(400, 'Use at most 100 distinct object references in one write.');
+        if (!ids.length) return {};
+        const found = await tx.getAll(...ids.map(nid => notes.doc(nid)));
+        const allowed = new Set(ids.filter((nid, i) => {
+          const target = visibleNote(nid, found[i].data() as CloudObject | undefined);
+          return target && !isPrivate(target) && !target.deletedAt;
+        }));
+        return { hasNote: nid => allowed.has(nid) };
+      }
+      const inlineFor = async (value: string) => referenceInline(value, await refsFor(value, true));
       await checkLinked(linked);
       const typeOf = async (typeId: string) => decodeType(typeId, (await tx.get(db.collection('users').doc(actor.uid).collection('types').doc(typeId))).data() as CloudObject | undefined);
       if (before?.syncConflictOf) throw new ApiError(409, 'Resolve this sync conflict in Orbit before making AI changes to it.');
@@ -846,7 +864,7 @@ export function createNotesService(db: Firestore, appUrl: URL) {
             if (args.status || args.related_notes?.length) throw new ApiError(400, 'status and related_notes are for AI documents (type_id "ai-doc").');
             after = makeNote(noteId, typeId, args.title, now, null, type?.defaultTemplate, inAi);
           }
-          if (args.text) after.content = appendText(after.content, args.text);
+          if (args.text) after.content = appendText(after.content, args.text, await refsFor(args.text));
           if (args.props) {
             const fields = applyProps(type, after.props, args.props);
             await checkLinked(fields.linked);
@@ -867,12 +885,12 @@ export function createNotesService(db: Firestore, appUrl: URL) {
         case 'append_daily_note': {
           const args = operations.append_daily_note.input.parse(validation.data);
           const note = before ?? makeNote(noteId, 'daily', dailyTitle(args.date), now, args.date);
-          after = { ...note, content: appendText(note.content, args.text) };
+          after = { ...note, content: appendText(note.content, args.text, await refsFor(args.text)) };
           break;
         }
         case 'append_to_note': {
           const args = operations.append_to_note.input.parse(validation.data);
-          after = { ...before!, content: appendText(before!.content, args.text) };
+          after = { ...before!, content: appendText(before!.content, args.text, await refsFor(args.text)) };
           break;
         }
         case 'update_note': {
@@ -885,12 +903,14 @@ export function createNotesService(db: Firestore, appUrl: URL) {
             fields = applied.props;
           }
           const content = before!.content;
+          const rich = replacement?.format === 'orbit' ? await inlineFor(replacement.to)
+            : args.set_table_cell?.format === 'orbit' ? await inlineFor(args.set_table_cell.text.trim()) : undefined;
           after = { ...before!, title: args.title ?? before!.title, props: fields,
-            content: replacement ? edit(() => replaceTextInDoc(content, replacement.from, replacement.to, replacement.occurrence))
-              : args.insert_text ? insertText(content, args.insert_text.anchor, args.insert_text.text, args.insert_text.position)
-              : args.set_table_cell ? edit(() => setTableCellInDoc(content, args.set_table_cell!))
+            content: replacement ? edit(() => replaceTextInDoc(content, replacement.from, replacement.to, replacement.occurrence, rich))
+              : args.insert_text ? insertText(content, args.insert_text.anchor, args.insert_text.text, args.insert_text.position, await refsFor(args.insert_text.text))
+              : args.set_table_cell ? edit(() => setTableCellInDoc(content, args.set_table_cell!, rich))
               : args.delete_block ? edit(() => deleteBlockInDoc(content, args.delete_block!))
-              : args.replace_body !== undefined ? replaceBody(content, args.replace_body) : content };
+              : args.replace_body !== undefined ? replaceBody(content, args.replace_body, await refsFor(args.replace_body)) : content };
           break;
         }
         case 'add_ai_note': {
@@ -919,6 +939,7 @@ export function createNotesService(db: Firestore, appUrl: URL) {
           after = {
             ...before!,
             content: appendTask(before!.content, taskId, args.text, args.due ?? null, args.priority ?? null, {
+              inline: await inlineFor(args.text),
               kind: args.kind ?? (args.ai_todo ? 'todo' : null),
               ...(args.ai_todo ? { aiTodo: { kind: args.ai_todo, at: args.date ?? before!.dailyDate ?? utcToday() } } : {}),
             }),
@@ -928,7 +949,8 @@ export function createNotesService(db: Firestore, appUrl: URL) {
         case 'update_task': {
           const args = operations.update_task.input.parse(validation.data);
           taskId = args.task_id;
-          const renamed = args.text !== undefined ? edit(() => setTaskTextInDoc(before!.content, taskId!, args.text!)) : before!.content;
+          const rich = args.text !== undefined ? await inlineFor(args.text) : undefined;
+          const renamed = args.text !== undefined ? edit(() => setTaskTextInDoc(before!.content, taskId!, args.text!, rich)) : before!.content;
           if (!renamed) throw new ApiError(404, 'Task not found in this note.');
           const hasPatch = args.done !== undefined || args.due !== undefined || args.priority !== undefined || args.kind !== undefined;
           const content = !hasPatch ? renamed : patchTaskInDoc(renamed, taskId, {

@@ -74,7 +74,10 @@ function findMatches(blocks: Block[], needle: string): Match[] {
   return matches;
 }
 
-function applyMatch({ block, start, end }: Match, to: string) {
+function applyMatch({ block, start, end }: Match, to: string, rich?: JSONContent[]) {
+  // Never insert an atom into code or an existing hyperlink.
+  const refs = rich?.some(n => n.type !== 'text') && block.node.type !== 'codeBlock' &&
+    !block.pieces.some(p => p.start < end && p.end > start && p.node?.marks?.some(m => m.type === 'code' || m.type === 'link')) ? rich : undefined;
   const inline = block.node.content ?? [];
   const next: JSONContent[] = [];
   let placed = false;
@@ -87,9 +90,15 @@ function applyMatch({ block, start, end }: Match, to: string) {
     const value = node.text ?? '';
     const head = start > piece.start ? value.slice(0, start - piece.start) : '';
     const tail = end < piece.end ? value.slice(end - piece.start) : '';
-    const text = head + (placed ? '' : to) + tail;
+    if (!placed && refs) {
+      if (head) next.push({ ...node, text: head });
+      next.push(...refs.map(n => ({ ...n, ...(node.marks ? { marks: node.marks } : {}) })));
+      if (tail) next.push({ ...node, text: tail });
+    } else {
+      const text = head + (placed ? '' : to) + tail;
+      if (text) next.push({ ...node, text });
+    }
     placed = true;
-    if (text) next.push({ ...node, text });
   });
   if (next.length) block.node.content = next;
   else delete block.node.content;
@@ -100,7 +109,7 @@ function applyMatch({ block, start, end }: Match, to: string) {
  * emoji variation selectors, but must stay inside one line. With `occurrence` (1 = first) it picks
  * one of several matches in reading order.
  */
-export function replaceTextInDoc(doc: JSONContent, from: string, to: string, occurrence?: number): JSONContent {
+export function replaceTextInDoc(doc: JSONContent, from: string, to: string, occurrence?: number, rich?: JSONContent[]): JSONContent {
   if (/[\r\n]/.test(to)) throw new EditError(400, 'To add new lines, use update_note with insert_text (or append_to_note for the end of the note).');
   const next = structuredClone(doc);
   const matches = findMatches(blocksOf(next), from);
@@ -118,7 +127,7 @@ export function replaceTextInDoc(doc: JSONContent, from: string, to: string, occ
     match = matches[0];
   }
   if (!match.clean) throw new EditError(409, 'The text runs across a link, tag or date. Replace only the plain text before or after it.');
-  applyMatch(match, to);
+  applyMatch(match, to, rich);
   return next;
 }
 
@@ -139,7 +148,7 @@ function taskLine(node: JSONContent, taskId: string): JSONContent | null {
  * Change the text of a task. Links, tags and dates on the line are kept, after the new text; only
  * the plain words (and their bold or italic) are replaced. Returns null when there is no such task.
  */
-export function setTaskTextInDoc(doc: JSONContent, taskId: string, text: string): JSONContent | null {
+export function setTaskTextInDoc(doc: JSONContent, taskId: string, text: string, rich?: JSONContent[]): JSONContent | null {
   const value = text.trim();
   if (!value) throw new EditError(400, 'The task text cannot be empty.');
   if (/[\r\n]/.test(value)) throw new EditError(400, 'A task is one line of text.');
@@ -147,7 +156,12 @@ export function setTaskTextInDoc(doc: JSONContent, taskId: string, text: string)
   const line = taskLine(next, taskId);
   if (!line) return null;
   const kept = (line.content ?? []).filter((c) => c.type !== 'text' && c.type !== 'hardBreak');
-  line.content = [{ type: 'text', text: value }, ...kept.flatMap((c) => [{ type: 'text', text: ' ' }, c])];
+  const inserted = (rich ?? [{ type: 'text', text: value }]).map(n => {
+    const attr = n.type === 'tag' ? 'name' : n.type === 'objectLink' ? 'id' : n.type === 'dateRef' ? 'date' : null;
+    const i = attr ? kept.findIndex(k => k.type === n.type && k.attrs?.[attr] === n.attrs?.[attr]) : -1;
+    return i < 0 ? n : kept.splice(i, 1)[0]; // keep task IDs, due dates and other native attrs
+  });
+  line.content = [...inserted, ...kept.flatMap((c) => [{ type: 'text', text: ' ' }, c])];
   return next;
 }
 
@@ -164,7 +178,7 @@ function tablesOf(doc: JSONContent): JSONContent[] {
 }
 
 /** Set one table cell's text. table, row and column count from 1; the header row is row 1. */
-export function setTableCellInDoc(doc: JSONContent, at: { table: number; row: number; column: number; text: string }): JSONContent {
+export function setTableCellInDoc(doc: JSONContent, at: { table: number; row: number; column: number; text: string }, rich?: JSONContent[]): JSONContent {
   if (/[\r\n]/.test(at.text)) throw new EditError(400, 'A table cell holds one line of text.');
   const next = structuredClone(doc);
   const tables = tablesOf(next);
@@ -177,7 +191,7 @@ export function setTableCellInDoc(doc: JSONContent, at: { table: number; row: nu
   const cell = cells[at.column - 1];
   if (!cell) throw new EditError(404, `Row ${at.row} of table ${at.table} has ${cells.length} column(s).`);
   const value = at.text.trim();
-  cell.content = [value ? { type: 'paragraph', content: [{ type: 'text', text: value }] } : { type: 'paragraph' }];
+  cell.content = [value ? { type: 'paragraph', content: rich ?? [{ type: 'text', text: value }] } : { type: 'paragraph' }];
   return next;
 }
 
@@ -262,6 +276,7 @@ const kindName: Record<string, string> = {
 
 /** Swap blocks without text for their placeholders (at any depth). */
 function withPlaceholders(node: JSONContent): JSONContent {
+  if (node.type === 'dateRef') return { type: 'text', text: '@' + String(node.attrs?.date ?? '') };
   if (!node.content) return node;
   return {
     ...node,

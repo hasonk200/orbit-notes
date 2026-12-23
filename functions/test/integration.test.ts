@@ -873,3 +873,56 @@ test('AI settings work from the Orbit desktop and phone apps, and other websites
   const anonymous = await fetch(base + '/manage/connections', { headers: { Origin: 'http://tauri.localhost' } });
   assert.equal(anonymous.status, 401);
 });
+
+test('HTTP and MCP write native Orbit chips, indexed tags and read-back references; fixtures stay account-scoped', { skip: !emulators }, async () => {
+  const alice = await account(), bob = await account();
+  const writer = (await manage(alice.idToken, '/connections', { name: 'References fixture', scope: 'write' }, 201)).token;
+  const other = (await manage(bob.idToken, '/connections', { name: 'Other fixture', scope: 'write' }, 201)).token;
+  const get = (id: string) => api(writer, 'get_note', { note_id: id });
+  const objects = db.collection('users').doc(alice.localId).collection('objects');
+  const raw = async (id: string) => JSON.parse((await objects.doc(id).get()).data()!.json);
+  const target = (await api(writer,'create_note',{...write(),title:'✨ 現名'})).note_id;
+  const foreign = (await api(other,'create_note',{...write(),title:'Other account'})).note_id;
+  const priv = (await api(writer,'create_note',{...write(),title:'Private fixture'})).note_id;
+  const tomb = (await api(writer,'create_note',{...write(),title:'Trash fixture'})).note_id;
+  await objects.doc(priv).update({ json: JSON.stringify({...await raw(priv),private:true}) });
+  await api(writer, 'trash_note', { ...write(), note_id: tomb, version:(await get(tomb)).version });
+  const line = '[[' + target + '|🛵 舊名]] #支出 @2028-02-29';
+  const reserved = [priv, foreign, tomb, 'does-not-exist'];
+  const client = await connectMcp(writer);
+  let daily: string;
+  try {
+    const result = await client.callTool({ name:'append_daily_note', arguments:{ ...write(), date:'2026-12-23', text:line } });
+    assert.ok(!result.isError);
+    daily = 'daily-2026-12-23';
+    const viaMcp = await get(daily);
+    assert.match(viaMcp.text, new RegExp('\\[\\[' + target + '\\]\\] #支出 @2028-02-29'));
+    assert.deepEqual(viaMcp.tags,['支出']);
+  } finally { await client.close(); }
+  const created = await api(writer,'create_note',{...write(),title:'Isolated source',text:line + '\nAnchor\n' + reserved.map(id => '[['+id+'|原文]]').join(' ')});
+  const id = created.note_id;
+  const walk = (node: any): any[] => [node, ...(node.content ?? []).flatMap(walk)];
+  async function verify(nid: string, n: number) {
+    const doc = await raw(nid);
+    const nodes = walk(doc.content);
+    assert.deepEqual(nodes.filter(x=>x.type==='objectLink').map(x=>x.attrs),Array.from({length:n},()=>({id:target,display:'inline'})));
+    assert.equal(nodes.filter(x=>x.type==='tag' && x.attrs.name==='支出').length,n);
+    assert.equal(nodes.filter(x=>x.type==='dateRef' && x.attrs.date==='2028-02-29').length,n);
+    assert.deepEqual(doc.tags,['支出']);
+  }
+  await verify(daily!,1); await verify(id,1);
+  for (const key of reserved) assert.ok((await get(id)).text.includes('[['+key+'|原文]]'));
+  assert.equal((await objects.doc('does-not-exist').get()).exists,false);
+  await api(writer, 'append_to_note', {...write(),note_id:id,text:line}); await verify(id,2);
+  const update = async (arg: object) => api(writer,'update_note',{...write(),note_id:id,version:(await get(id)).version,...arg});
+  await update({insert_text:{anchor:'Anchor',text:line}}); await verify(id,3);
+  await update({replace_body:line+'\nReplace me\nReplace literal'}); await verify(id,1);
+  await update({replace_text:{from:'Replace literal',to:line}}); await verify(id,1);
+  await update({replace_text:{from:'Replace me',to:line,format:'orbit'}}); await verify(id,2);
+  const task = await api(writer,'add_task',{...write(),note_id:id,text:'Take '+line,due:'2028-03-02',priority:'high'}); await verify(id,3);
+  await api(writer,'update_task',{...write(),note_id:id,version:(await get(id)).version,task_id:task.task_id,text:'Return '+line});
+  await verify(id,3);
+  const updated = (await get(id)).tasks.find((t:any) => t.id===task.task_id);
+  assert.equal(updated.due,'2028-03-02');
+  assert.equal(updated.priority,'high');
+});

@@ -378,3 +378,92 @@ test('repairLooseBoldInDoc fixes already-saved ** markers even next to or wrappi
     { type: 'text', text: ' 唔好郁' },
   ]);
 });
+
+const fixtureId = 'ba25ae18-b841-46d3-bd1e-28aff297d021';
+const visible = { hasNote: id => id === fixtureId };
+const withRefs = (s) => ({ type: 'doc', content: markdownToBlocks(s, visible) });
+const { extractLinkIds, extractTags, snippetsFor } = await vite.ssrLoadModule('/src/lib/content.ts');
+const { markdownNoteIds, referenceInline } = await vite.ssrLoadModule('/src/lib/markdown.ts');
+
+test('wiki, Unicode tag and Gregorian date make the same nodes as Orbit’s editor, with canonical export', () => {
+  const doc = withRefs('支出：[[' + fixtureId + '|🛵 舊名]]，#支出 @2028-02-29');
+  const line = doc.content[0].content;
+  assert.deepEqual(line.filter(n => n.type !== 'text'), [
+    { type: 'objectLink', attrs: { id: fixtureId, display: 'inline' } },
+    { type: 'tag', attrs: { name: '支出' } }, { type: 'dateRef', attrs: { date: '2028-02-29' } }
+  ]);
+  assert.deepEqual(extractTags(doc), ['支出']);
+  assert.deepEqual(extractLinkIds(doc), [fixtureId]);
+  assert.match(snippetsFor(doc, fixtureId, () => '✨ 新名')[0], /新名/);
+  const copy = blocksToMarkdown(doc.content);
+  assert.equal(copy, '支出：[[' + fixtureId + ']]，#支出 @2028-02-29');
+  assert.deepEqual(withRefs(copy), doc);
+  for (const source of ['[[' + fixtureId + ']]', '#支出', '@2026-12-23']) assert.ok(looksLikeMarkdown(source));
+});
+
+test('unresolved IDs or ambiguous titles are never created; label is not an authority', () => {
+  const input = '[[missing|#支出 @2028-01-01]] [[Two words|keep #label @2028-02-29]] [[a/b]]';
+  assert.equal(docText(withRefs(input)), input);
+  assert.deepEqual(extractTags(withRefs(input)), []);
+  assert.equal(markdownToBlocks('[[' + fixtureId + ']]')[0].content[0].type, 'text');
+});
+
+test('literal code, escaped markers, link text, URLs, colours, numbers and invalid dates stay literal', () => {
+  const wiki = '[[' + fixtureId + ']]';
+  const samples = [
+    [String.raw`\#支出 \@2028-02-29 \[[` + fixtureId + ']]', []],
+    ['\x60' + wiki + ' #code @2028-02-29\x60', []],
+    ['~~~txt\n' + wiki + ' #fake @2028-02-29\n~~~', []],
+    ['https://site.example/#anchor /page#anchor [#label ' + wiki + '](https://example.org/#spot)', []],
+    ['#abc #ABcd #A1b2C3 #001122aa #1 #123 color@email.test @2026-02-29 @2026-13-01 @2026-12-23T01:20', []],
+    ['# Heading\n#42', []],
+  ];
+  for (const [input] of samples) {
+    const doc = withRefs(input);
+    assert.deepEqual(extractTags(doc), [], input);
+    assert.deepEqual(extractLinkIds(doc), [], input);
+    assert.deepEqual(markdownNoteIds(input), [], input);
+    assert.equal(JSON.stringify(doc).includes('"type":"dateRef"'), false, input);
+  }
+});
+
+test('to-do lists, nested blocks and table cells retain chip identity and repeated links dedupe', () => {
+  const body = '- [ ] 支出：[[' + fixtureId + ']] #旅費\n\n| 日期 | 工作 |\n| --- | --- |\n| @2026-12-23 | [[' + fixtureId + ']] #旅費 |';
+  const doc = withRefs(body);
+  assert.deepEqual(markdownNoteIds(body), [fixtureId]);
+  assert.deepEqual(extractLinkIds(doc), [fixtureId]);
+  assert.deepEqual(extractTags(doc), ['旅費']);
+  assert.equal(doc.content[0].type, 'taskList');
+  assert.equal(doc.content.at(-1).type, 'table');
+});
+
+test('inline-only path preserves ordinary literal task names, including formatting delimiters', () => {
+  const i = referenceInline('keep **exact** #支出 and \x60#raw\x60 [[missing]] [[' + fixtureId + '|name]]', visible);
+  assert.deepEqual(i.map(n => n.type), ['text', 'tag', 'text', 'objectLink']);
+  assert.equal(i[0].text, 'keep **exact** ');
+  assert.match(i[2].text, /\x60#raw\x60 \[\[missing\]\]/);
+});
+
+
+test('literal existing text stays text after Markdown export and re-import', () => {
+  const literal = 'Pay #支出 @2028-02-29 [[' + fixtureId + ']]';
+  const parsed = withRefs(blocksToMarkdown([{ type: 'paragraph', content: [{ type: 'text', text: literal }] }]));
+  assert.equal(docText(parsed), literal);
+  assert.deepEqual(extractLinkIds(parsed), []);
+  assert.deepEqual(extractTags(parsed), []);
+  assert.equal(JSON.stringify(parsed).includes('"type":"dateRef"'), false);
+});
+
+test('task tag from an inline-only edit carries a stable task ID', () => {
+  const nodes = referenceInline('#待辦 #支出');
+  assert.ok(nodes[0].attrs.taskId);
+  assert.equal(nodes.at(-1).attrs.taskId, undefined);
+});
+
+test('exact Unicode object IDs work without interpreting a title, and ordinary inherited names are not tasks', () => {
+  const guard = { hasNote: id => id === '旅程-2026' };
+  const blocks = markdownToBlocks('[[旅程-2026|#舊名]] [[../other|#不應轉]] #constructor', guard);
+  assert.deepEqual(markdownNoteIds('[[旅程-2026|#舊名]] [[../other|#不應轉]] [[..]] [[__reserved__]]'), ['旅程-2026']);
+  assert.equal(blocks[0].content.find(n => n.type === 'tag').attrs.taskId, undefined);
+  assert.deepEqual(extractLinkIds({ type: 'doc', content: blocks }), ['旅程-2026']);
+});

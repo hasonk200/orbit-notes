@@ -1,6 +1,8 @@
 import { db, getMeta, setMeta, uid, type CollectionRec, type JSONContent, type LinkRec, type Obj, type ObjType, type TaskKind, type TaskPriority, type TaskRec, type TaskStatus } from './schema';
 import { assignTaskIds, emptyDoc, extractBlobIds, extractLinkIds, extractTags, extractTasks, patchTaskInDoc, patchTasksInDoc, removeTaskFromDoc, renameTagInDoc, restoreTaskInDoc, ungroupBlockInDoc, type TaskPatch } from '../lib/content';
 import { flushAllDrafts, flushDrafts } from './drafts';
+import { localReferenceOptions } from './markdownReferences';
+import { referenceInline } from '../lib/markdown';
 import { appendTask } from '../lib/taskInput';
 import { normalizeTagName } from '../lib/supertags';
 import { dailyTitle, toISODate, todayISO } from '../lib/dates';
@@ -519,12 +521,14 @@ export async function createTask(opts: {
   const note = targetId ? await db.objects.get(targetId) : await getOrCreateDayNote(todayISO());
   if (!note) return null;
   const taskId = uid();
+  const inline = referenceInline(cleanText, await localReferenceOptions(cleanText, true));
   let added = false;
   await editTaskSource(note.id, (cur) => {
     if (cur.deletedAt || cur.syncConflictOf) return {};
     added = true;
     return {
       content: appendTask(cur.content, taskId, cleanText, opts.due ?? null, opts.priority ?? null, {
+        inline,
         kind: opts.kind,
         status: opts.status,
         contextId: opts.contextId === cur.id ? null : opts.contextId,

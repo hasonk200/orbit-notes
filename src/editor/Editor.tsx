@@ -26,6 +26,8 @@ import { draggedLinkIn, endLinkDrag } from './linkDrag';
 import { onJump, takeJump } from './jump';
 import { editorBlurred, editorFocused } from '../mobile/activeEditor';
 import { registerNoteEditor } from './noteEditors';
+import { useData } from '../store/dataStore';
+import { availableNoteIds } from '../lib/orbitReferences';
 import { usePane } from '../store/pane';
 import { posAtPath } from '../lib/supertags';
 import { TextSelection } from '@tiptap/pm/state';
@@ -35,9 +37,11 @@ import { BlockDragHandle } from './BlockDragHandle';
 import type { JSONContent, Obj } from '../db/schema';
 import { saveObject } from '../db/indexers';
 import { registerDraft } from '../db/drafts';
-import { isAllowedLinkUrl, looksLikeMarkdown, MARKDOWN_LINK_INPUT_RE, markdownToBlocks, repairLooseBoldInDoc } from '../lib/markdown';
+import { isAllowedLinkUrl, looksLikeMarkdown, MARKDOWN_LINK_INPUT_RE, markdownToBlocks, referenceInline, repairLooseBoldInDoc } from '../lib/markdown';
 import { openLocalFile } from '../lib/native';
 import { Plugin } from '@tiptap/pm/state';
+import { Fragment, Slice, type Node as PMNode, type Schema } from '@tiptap/pm/model';
+import type { ReferenceOptions } from '../lib/orbitReferences';
 import { Layers, Ungroup } from 'lucide-react';
 
 /** Ctrl/Cmd+K on selected text (or inside a link) opens the link box; otherwise the key falls through to search. */
@@ -55,6 +59,33 @@ const LinkShortcut = Extension.create<{ open: () => boolean }>({
   },
 });
 
+// Preserve the clipboard's HTML structure and marks. Never reinterpret an Orbit-to-Orbit
+// copy, an existing link or code, or scan again after an atom is made.
+function referenceSlice(slice: Slice, schema: Schema, refs: ReferenceOptions): Slice | null {
+  let changed = false;
+  const map = (content: Fragment): Fragment => {
+    const kids: PMNode[] = [];
+    content.forEach(child => {
+      if (child.type.spec.code || child.marks.some(m => m.type.name === 'code' || m.type.name === 'link')) {
+        kids.push(child);
+      } else if (child.isText && /[#@]|\[\[/.test(child.text!)) {
+        const inline = referenceInline(child.text!, refs);
+        if (inline.some(n => n.type !== 'text')) {
+          changed = true;
+          kids.push(...inline.map(n => n.type === 'text' ? schema.text(n.text!, child.marks) : schema.nodes[n.type!].create(n.attrs, undefined, child.marks)));
+        } else kids.push(child);
+      } else kids.push(child.isLeaf ? child : child.copy(map(child.content)));
+    });
+    return Fragment.fromArray(kids);
+  };
+  const content = map(slice.content);
+  if (!changed) return null;
+  // External HTML representing a whole list/table should not collapse its first item
+  // into the surrounding paragraph when the cursor is in the middle of an ordinary line.
+  const whole = content.firstChild && ['bulletList', 'orderedList', 'taskList', 'table', 'blockquote', 'codeBlock'].includes(content.firstChild.type.name);
+  return new Slice(content, whole ? 0 : slice.openStart, whole ? 0 : slice.openEnd);
+}
+
 /** Pasting Markdown (from a .md file, Notepad, an AI chat…) keeps its headings, lists, to-dos and links. */
 const MarkdownPaste = Extension.create({
   name: 'markdownPaste',
@@ -63,18 +94,27 @@ const MarkdownPaste = Extension.create({
     return [
       new Plugin({
         props: {
-          handlePaste: (view, event) => {
+          handlePaste: (view, event, slice) => {
             const data = event.clipboardData;
             const text = data?.getData('text/plain') ?? '';
-            if (!text || view.state.selection.$from.parent.type.spec.code) return false;
+            if (!text || view.state.selection.$from.parent.type.spec.code || editor.isActive('code') || editor.isActive('link')) return false;
             // Rich text copied from Orbit (data-pm-slice) or structured HTML already has its structure.
             const html = data?.getData('text/html') ?? '';
-            if (html && (/data-pm-slice=/i.test(html) || /<(h[1-6]|ul|ol|li|table|blockquote|pre)\b/i.test(html))) return false;
+            if (html && /data-pm-slice=/i.test(html)) return false;
             if (!looksLikeMarkdown(text)) return false;
-            const blocks = markdownToBlocks(text);
+            const allowed = availableNoteIds(useData.getState().objects);
+            const refs = { hasNote: (id: string) => allowed.has(id) };
+            if (html && /<(h[1-6]|ul|ol|li|table|blockquote|pre)\b/i.test(html)) {
+              const rich = referenceSlice(slice, view.state.schema, refs);
+              if (!rich) return false;
+              view.dispatch(view.state.tr.replaceSelection(rich).scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
+              return true;
+            }
+            const blocks = markdownToBlocks(text, refs);
             if (!blocks.length) return false;
             try {
-              return editor.chain().focus().insertContent(blocks).scrollIntoView().run();
+              const inline = !/[\r\n]/.test(text) && blocks.length === 1 && blocks[0].type === 'paragraph';
+              return editor.chain().focus().insertContent(inline ? blocks[0].content ?? [] : blocks).scrollIntoView().run();
             } catch {
               return false;
             }

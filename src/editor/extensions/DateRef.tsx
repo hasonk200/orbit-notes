@@ -102,7 +102,7 @@ export const DateRef = Node.create({
     return ['span', mergeAttributes(HTMLAttributes), node.attrs.date];
   },
   renderText({ node }) {
-    return node.attrs.date;
+    return '@' + node.attrs.date;
   },
   addNodeView() {
     return ReactNodeViewRenderer(DateRefView, { as: 'span' });
