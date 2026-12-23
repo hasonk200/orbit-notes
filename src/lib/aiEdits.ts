@@ -1,5 +1,5 @@
 import type { JSONContent } from '../db/schema';
-import { nodeTextForAi } from './content';
+import { extractLinkIds, extractTags, nodeTextForAi } from './content';
 
 /**
  * Small, exact edits AI apps make through the Orbit API: replace a piece of text, change a task's
@@ -300,6 +300,7 @@ export function blockOutline(doc: JSONContent | undefined, titleOf?: (id: string
     tablesBefore += node.type === 'table' ? 1 : tablesOf(node).length;
     return {
       index: i + 1,
+      links: extractLinkIds(node), tags: extractTags(node),
       kind: kindName[node.type ?? ''] ?? node.type ?? 'block',
       ...(node.type === 'heading' ? { level: node.attrs?.level ?? 1 } : {}),
       ...(node.type === 'table' ? { table: tableNo, rows: node.content?.length ?? 0, columns: node.content?.[0]?.content?.length ?? 0 } : {}),
