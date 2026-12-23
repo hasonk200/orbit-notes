@@ -14,6 +14,15 @@ const emulators = Boolean(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIR
 const server = createServer();
 const callback = 'http://127.0.0.1:49312/return';
 const chatgptCallback = 'https://chatgpt.com/connector_platform_oauth_redirect';
+// Synthetic integration IDs only. No callbacks belonging to any real user or configuration.
+const geminiCallbacksFor = (integration: string) => ['','-sandbox','-test'].flatMap(host => ['r','a'].map(kind =>
+  `https://oauth-redirect${host}.googleusercontent.com/${kind}/user_bound_custom-mcp-${integration}`));
+const geminiCallbacks = geminiCallbacksFor('fixture-integration-01');
+const secondGeminiCallbacks = geminiCallbacksFor('fixture-integration-02');
+const spoofCallback = geminiCallbacks[0].replace('.googleusercontent.com/', '.googleusercontent.com.example/');
+const withQuery = geminiCallbacks[0] + '?fixture=1';
+const withFragment = geminiCallbacks[0] + '#fixture';
+const configuredCallbacks = [callback, chatgptCallback, ...geminiCallbacks, ...secondGeminiCallbacks.slice(0,5), spoofCallback, withQuery];
 const appUrl = 'http://127.0.0.1:5175/orbit-notes/';
 let firebase: App;
 let base: string;
@@ -29,7 +38,7 @@ before(async () => {
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Test server not listening.');
   base = 'http://127.0.0.1:' + address.port;
-  server.on('request', createApp({ db, auth: getAuth(firebase), serviceUrl: base, appUrl, redirectUris: [callback, chatgptCallback], local: true }));
+  server.on('request', createApp({ db, auth: getAuth(firebase), serviceUrl: base, appUrl, redirectUris: configuredCallbacks, local: true }));
 });
 
 after(async () => {
@@ -979,4 +988,49 @@ test('reference review: canonical date anchors, literal escapes, and native priv
   assert.ok(tasks.length);
   assert.ok(!JSON.stringify(tasks).includes(privateId));
   assert.ok(JSON.stringify(await raw(ownerSource)).includes(privateId),'owner stored native link is intact');
+});
+
+
+test('Gemini DCR permits only the exact configured six official callbacks for the same integration', { skip: !emulators }, async () => {
+  const reg = { client_name: 'Untrusted display name', token_endpoint_auth_method: 'none' };
+  const register = (urls: string[], status: number) => request('POST', '/register', undefined, {...reg, redirect_uris: urls}, status);
+  // All six in arbitrary order are persisted as exact URLs, not wildcards.
+  const exact = [...geminiCallbacks].reverse();
+  const accepted = (await register(exact, 201)).body;
+  assert.deepEqual(accepted.redirect_uris, exact);
+  assert.deepEqual((await db.collection('orbitAiClients').doc(accepted.client_id).get()).data()!.redirect_uris, exact);
+  // <=5 remains unchanged: a single existing callback, arbitrary registered mix, five Gemini callbacks.
+  await register([callback], 201);
+  await register([chatgptCallback],201);
+  await register([withQuery],201);
+  await register(geminiCallbacks.slice(0,5),201);
+  await register([callback,chatgptCallback,...geminiCallbacks.slice(0,3)],201);
+  const n = (await db.collection('orbitAiClients').count().get()).data().count;
+  // In addition to malformed/unlisted callbacks, the mixed, duplicate and spoof-host examples
+  // are individually configured, testing the six-callback shape restriction beyond allowlisting.
+  // Exact query callbacks still work for ordinary clients, but not the six-element exception.
+  // The application configuration itself prohibits fragments.
+  for (const urls of [
+    secondGeminiCallbacks, // correct shape but sixth value not configured
+    geminiCallbacks.map((url,i)=>i===0?secondGeminiCallbacks[0]:url),
+    geminiCallbacks.map((url,i)=>i===0?geminiCallbacks[1]:url),
+    geminiCallbacks.map((url,i)=>i===0?chatgptCallback:url),
+    geminiCallbacks.map((url,i)=>i===0?spoofCallback:url),
+    geminiCallbacks.map((url,i)=>i===0?withQuery:url),
+    geminiCallbacks.map((url,i)=>i===0?withFragment:url),
+    [...geminiCallbacks,chatgptCallback],
+    [],
+    ['https://not-authorized.example/callback'],
+  ]) {
+    const fail = await register(urls,400);
+    assert.equal(fail.body.error,'invalid_client_metadata');
+  }
+  assert.equal((await db.collection('orbitAiClients').count().get()).data().count,n,'invalid requests create no client records');
+  // Registration does not grant authorization, widen scopes or make unregistered callbacks valid.
+  const bad = await request('GET','/authorize?' + new URLSearchParams({
+    response_type:'code', client_id:accepted.client_id, redirect_uri:chatgptCallback,
+    code_challenge:randomBytes(32).toString('base64url'),code_challenge_method:'S256',
+    resource:base+'/mcp',scope:'orbit:read'
+  }),undefined,undefined,400);
+  assert.ok(bad.body.error);
 });

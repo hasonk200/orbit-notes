@@ -12,6 +12,18 @@ const digest = (value: string) => createHash('sha256').update(value).digest('hex
 const opaque = (value: string) => /^[A-Za-z0-9_-]{43}$/.test(value);
 const clientId = (value: string) => /^[\da-f-]{36}$/i.test(value);
 
+/** Gemini's user-bound MCP registration submits every combination of 3 official hosts
+ * and 2 path families. Only that exact six-element set for a single integration qualifies
+ * for the extra slot. The configured exact-URL allowlist remains mandatory for every URL. */
+function isGeminiCallbackSet(urls: readonly string[]): boolean {
+  if (urls.length !== 6 || new Set(urls).size !== 6) return false;
+  const match = /^https:\/\/oauth-redirect(?:-sandbox|-test)?\.googleusercontent\.com\/[ra]\/(user_bound_custom-mcp-[A-Za-z0-9_-]{1,128})$/.exec(urls[0]);
+  if (!match) return false;
+  const integration = match[1];
+  return ['', '-sandbox', '-test'].every(host => ['r', 'a'].every(kind =>
+    urls.includes(`https://oauth-redirect${host}.googleusercontent.com/${kind}/${integration}`)));
+}
+
 type Pending = {
   clientId: string; name: string; redirectUri: string; state: string | null;
   challenge: string; scopes: string[]; expiresAt: number; expireAt: Timestamp;
@@ -75,7 +87,7 @@ export function createAccess(db: Firestore, options: { appUrl: URL; issuer: URL;
         return (await clients.doc(id).get()).data() as OAuthClientInformationFull | undefined;
       },
       async registerClient(client) {
-        if (!client.redirect_uris.length || client.redirect_uris.length > 5 ||
+        if (!client.redirect_uris.length || (client.redirect_uris.length > 5 && !isGeminiCallbackSet(client.redirect_uris)) ||
           client.redirect_uris.some((url) => !redirectUris.includes(url))) {
           throw new InvalidClientMetadataError('Orbit has not enabled this callback URL.');
         }
