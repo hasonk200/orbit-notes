@@ -907,6 +907,7 @@ test('HTTP and MCP write native Orbit chips, indexed tags and read-back referenc
     const viaMcp = await get(daily);
     assert.match(viaMcp.text, new RegExp('\\[\\[' + target + '\\]\\] #支出 @2028-02-29'));
     assert.deepEqual(viaMcp.tags,['支出']);
+    assert.deepEqual(viaMcp.links,[target]);
   } finally { await client.close(); }
   const created = await api(writer,'create_note',{...write(),title:'Isolated source',text:line + '\nAnchor\n' + reserved.map(id => '[['+id+'|原文]]').join(' ')});
   const id = created.note_id;
@@ -926,7 +927,7 @@ test('HTTP and MCP write native Orbit chips, indexed tags and read-back referenc
   const update = async (arg: object) => api(writer,'update_note',{...write(),note_id:id,version:(await get(id)).version,...arg});
   await update({insert_text:{anchor:'Anchor',text:line}}); await verify(id,3);
   await update({replace_body:line+'\nReplace me\nReplace literal'}); await verify(id,1);
-  await update({replace_text:{from:'Replace literal',to:line}}); await verify(id,1);
+  await update({replace_text:{from:'Replace literal',to:line,format:'plain'}}); await verify(id,1);
   await update({replace_text:{from:'Replace me',to:line,format:'orbit'}}); await verify(id,2);
   const task = await api(writer,'add_task',{...write(),note_id:id,text:'Take '+line,due:'2028-03-02',priority:'high'}); await verify(id,3);
   await api(writer,'update_task',{...write(),note_id:id,version:(await get(id)).version,task_id:task.task_id,text:'Return '+line});
@@ -961,7 +962,7 @@ test('reference review: canonical date anchors, literal escapes, and native priv
   const escaped = String.raw`\#支出 \@2028-02-29 \[[`+privateId+']]';
   const literal = '#支出 @2028-02-29 [['+privateId+']]';
   await update({replace_text:{from:'Replace',to:escaped,format:'orbit'}});
-  await update({replace_text:{from:'Literal',to:escaped}});
+  await update({replace_text:{from:'Literal',to:escaped,format:'plain'}});
   await update({set_table_cell:{table:1,row:2,column:1,text:escaped,format:'orbit'}});
   const task = await api(writer,'add_task',{...write(),note_id:note,text:escaped,due:'2028-03-02',priority:'high'});
   let taskView=(await get(note)).tasks.find((t:any)=>t.id===task.task_id);
@@ -982,6 +983,7 @@ test('reference review: canonical date anchors, literal escapes, and native priv
   await objects.doc(ownerSource).update({json:JSON.stringify(stored)});
   const read=await get(ownerSource);
   assert.match(read.text,/\[Unavailable note\]/);
+  assert.deepEqual(read.links,[]);
   assert.ok(!JSON.stringify(read).includes(privateId));
   assert.ok(!JSON.stringify(read).includes('SENSITIVE'));
   const tasks = (await api(writer,'list_tasks',{})).tasks.filter((t:any)=>t.note_id===ownerSource);
@@ -1033,4 +1035,175 @@ test('Gemini DCR permits only the exact configured six official callbacks for th
     resource:base+'/mcp',scope:'orbit:read'
   }),undefined,undefined,400);
   assert.ok(bad.body.error);
+});
+
+test('legacy replace_text payload without format creates native chips, preserves marks and refuses private targets', { skip: !emulators }, async () => {
+  const user=await account();
+  const token=(await manage(user.idToken,'/connections',{name:'Legacy replace',scope:'write'},201)).token;
+  const reader=(await manage(user.idToken,'/connections',{name:'Legacy read-only',scope:'read'},201)).token;
+  const objects=db.collection('users').doc(user.localId).collection('objects');
+  const stored=async(id:string)=>JSON.parse((await objects.doc(id).get()).data()!.json);
+  const create=async(title:string,text?:string)=>(await api(token,'create_note',{...write(),title,...(text?{text}:{})})).note_id;
+  const target=await create('Current project title');
+  const priv=await create('Hidden target');
+  await objects.doc(priv).update({json:JSON.stringify({...await stored(priv),private:true})});
+  const trash=await create('Deleted target');
+  await api(token,'trash_note',{...write(),note_id:trash,version:(await api(token,'get_note',{note_id:trash})).version});
+  const line='[['+target+'|Old alias]] #支出 @2028-02-29';
+  const note=await create('Source','**Replace this**\nLeave literal\nOrdinary\nInvalid\nEscaped\n```txt\nCode placeholder\n```\n[Linked placeholder](https://example.org)');
+  const get=()=>api(token,'get_note',{note_id:note});
+  const update=async(from:string,to:string,format?:string)=>api(token,'update_note',{...write(),note_id:note,version:(await get()).version,replace_text:{from,to,...(format?{format}:{})}});
+  await api(reader,'update_note',{...write(),note_id:note,version:(await get()).version,replace_text:{from:'Replace this',to:line}},403);
+  await update('Replace this',line); // exact older connector payload, no format key
+  const first=(await stored(note)).content.content[0].content;
+  assert.deepEqual(first.filter((n:any)=>n.type!=='text').map((n:any)=>n.type),['objectLink','tag','dateRef']);
+  assert.equal(first[0].attrs.id,target);
+  assert.ok(first.every((n:any)=>n.marks?.some((m:any)=>m.type==='bold')),'native and text nodes keep the source marks');
+  assert.deepEqual((await get()).tags,['支出']);
+  await update('Leave literal',line,'plain');
+  await update('Ordinary','literal **bold** _italic_');
+  const invalid='[['+priv+']] [['+trash+']] [[missing]] #fff #123 @2028-02-30 https://host.example/#anchor';
+  await update('Invalid',invalid);
+  await update('Escaped',String.raw`\#支出 \@2028-02-29 \[[`+target+']]');
+  await update('Code placeholder',line);
+  await update('Linked placeholder',line);
+  const doc=(await stored(note)).content;
+  const plain=(node:any)=>(node.content??[]).map((n:any)=>n.text??'').join('');
+  assert.equal(plain(doc.content[1]),line);
+  assert.equal(plain(doc.content[2]),'literal **bold** _italic_');
+  assert.equal(plain(doc.content[3]),invalid);
+  assert.equal(plain(doc.content[4]),'#支出 @2028-02-29 [['+target+']]');
+  assert.equal(plain(doc.content[5]),line);
+  assert.equal(plain(doc.content[6]),line);
+  assert.equal(doc.content[6].content[0].marks[0].attrs.href,'https://example.org');
+  await api(token,'update_note',{...write(),note_id:note,version:(await get()).version,replace_text:{from:'[['+target+']] #支出 @2028-02-29',to:'x'}},409);
+  assert.equal((await objects.doc('missing').get()).exists,false);
+  // The exact Muse-style MCP legacy replace call is also exercised, not inferred from HTTP.
+  await api(token,'append_to_note',{...write(),note_id:note,text:'MCP legacy line'});
+  const rpc=await connectMcp(token);
+  try {
+    const call=await rpc.callTool({name:'update_note',arguments:{...write(),note_id:note,version:(await get()).version,replace_text:{from:'MCP legacy line',to:line}}});
+    assert.ok(!call.isError,JSON.stringify(call));
+    const saved=(await stored(note)).content.content.at(-1).content;
+    assert.deepEqual(saved.filter((n:any)=>n.type!=='text').map((n:any)=>n.type),['objectLink','tag','dateRef']);
+  } finally {await rpc.close();}
+});
+
+test('legacy MCP set_table_cell payload without format creates native chips only in the targeted cell', { skip: !emulators }, async () => {
+  const user=await account();
+  const token=(await manage(user.idToken,'/connections',{name:'Legacy table',scope:'write'},201)).token;
+  const objects=db.collection('users').doc(user.localId).collection('objects');
+  const target=(await api(token,'create_note',{...write(),title:'Table target'})).note_id;
+  const note=(await api(token,'create_note',{...write(),title:'Table source',text:'| A | B | C | D |\n| --- | --- | --- | --- |\n| first | second | third | fourth |'})).note_id;
+  const line='[['+target+']] #支出 @2028-02-29';
+  const c=await connectMcp(token);
+  const cell=async(column:number,text:string,format?:string)=>{
+    const result=await c.callTool({name:'update_note',arguments:{...write(),note_id:note,version:(await api(token,'get_note',{note_id:note})).version,set_table_cell:{table:1,row:2,column,text,...(format?{format}:{})}}});
+    assert.ok(!result.isError,JSON.stringify(result));
+  };
+  try {
+    await cell(1,line); // old schema sends only row, column and text
+    const raw=()=>objects.doc(note).get().then(s=>JSON.parse(s.data()!.json));
+    const nodes=(await raw()).content.content[0].content[1].content[0].content[0].content;
+    assert.deepEqual(nodes.filter((n:any)=>n.type!=='text').map((n:any)=>n.type),['objectLink','tag','dateRef']);
+    assert.equal(nodes[0].attrs.id,target);
+    await cell(2,line,'plain');
+    await cell(3,'`'+line+'` #fff [[missing]]');
+    await cell(4,'literal **bold**');
+    const row=(await raw()).content.content[0].content[1].content;
+    const plain=(node:any)=>(node.content[0].content??[]).map((n:any)=>n.text??'').join('');
+    assert.equal(plain(row[1]),line);
+    assert.equal(plain(row[2]),'`'+line+'` #fff [[missing]]');
+    assert.equal(plain(row[3]),'literal **bold**');
+    assert.deepEqual((await api(token,'get_note',{note_id:note})).tags,['支出']);
+  } finally {await c.close();}
+});
+
+
+test('legacy receipts survive the default change without replay and new mode changes are rejected for the same ID', { skip: !emulators }, async () => {
+  const user = await account();
+  const token = (await manage(user.idToken, '/connections', { name:'Retry fixture',scope:'write' },201)).token;
+  const {grants} = await manage(user.idToken,'/connections');
+  const grantId = grants.find((g:any)=>g.name==='Retry fixture').id;
+  const note = (await api(token, 'create_note', {...write(),title:'Old receipts',text:'Old line\nNext line\n| A |\n| --- |\n| old cell |'})).note_id;
+  const get=()=>api(token,'get_note',{note_id:note});
+  const changes=db.collection('orbitAiAccounts').doc(user.localId).collection('changes');
+  const make=async(operation:any)=>({...write(),note_id:note,version:(await get()).version,...operation});
+  // Seed the exact historical receipt hashes as v0.5.16 stored them (including implicit plain).
+  for (const op of [{replace_text:{from:'Old line',to:'#支出'}},{set_table_cell:{table:1,row:2,column:1,text:'#支出'}}]) {
+    const key = 'replace_text' in op?'replace_text':'set_table_cell';
+    const legacy = await make(op);
+    const wrapped = {...legacy,[key]:{...legacy[key],format:'plain'}};
+    const receipt=await api(token,'update_note',wrapped);
+    // Zod serialized objects in its own schema order, not caller insertion order.
+    const normalized = {request_id:legacy.request_id,note_id:legacy.note_id,version:legacy.version,[key]:{...legacy[key],format:'plain'}};
+    const oldHash=createHash('sha256').update(JSON.stringify(['update_note',normalized,grantId])).digest('hex');
+    await changes.doc(legacy.request_id).update({request_hash:oldHash});
+    const after=(await get()).version;
+    const retry=await api(token,'update_note',legacy);
+    assert.equal(retry.id,receipt.id);
+    assert.equal((await get()).version,after,'no second write under the new reference default');
+    assert.deepEqual((await get()).tags,[]);
+  }
+  const plain = await make({replace_text:{from:'Next line',to:'#支出',format:'plain'}});
+  await api(token,'update_note',plain);
+  const changedMode={...plain,replace_text:{from:'Next line',to:'#支出'}};
+  await api(token,'update_note',changedMode,409);
+  const reset=await make({replace_text:{from:'#支出',to:'Another line',occurrence:1,format:'plain'}});
+  await api(token,'update_note',reset);
+  const native=await make({replace_text:{from:'Another line',to:'#支出'}});
+  const result=await api(token,'update_note',native);
+  const sameMode={...native,replace_text:{...native.replace_text,format:'orbit'}};
+  assert.equal((await api(token,'update_note',sameMode)).id,result.id);
+  const mismatch={...native,replace_text:{...native.replace_text,format:'plain'}};
+  await api(token,'update_note',mismatch,409);
+});
+
+
+test('read-back distinguishes literal wiki text from persisted native references and redacts inaccessible targets', { skip: !emulators }, async () => {
+  const user=await account(), other=await account();
+  const token=(await manage(user.idToken,'/connections',{name:'Verification fixture',scope:'write'},201)).token;
+  const reader=(await manage(user.idToken,'/connections',{name:'Verification reader',scope:'read'},201)).token;
+  const foreignToken=(await manage(other.idToken,'/connections',{name:'Foreign account',scope:'write'},201)).token;
+  const objects=db.collection('users').doc(user.localId).collection('objects');
+  const create=async(title:string)=>(await api(token,'create_note',{...write(),title})).note_id;
+  const target=await create('Visible target'), hidden=await create('Private target'), trash=await create('Trashed target');
+  const foreign=(await api(foreignToken,'create_note',{...write(),title:'Other account target'})).note_id;
+  const raw=async(id:string)=>JSON.parse((await objects.doc(id).get()).data()!.json);
+  await objects.doc(hidden).update({json:JSON.stringify({...await raw(hidden),private:true})});
+  await api(token,'trash_note',{...write(),note_id:trash,version:(await api(token,'get_note',{note_id:trash})).version});
+  const note=(await api(token,'create_note',{...write(),title:'Literal and native',text:'Replace only this\nLiteral duplicate'})).note_id;
+  const get=()=>api(reader,'get_note',{note_id:note});
+  const wiki='[['+target+']] #支出';
+  const replace=async(from:string,to:string,format?:string,occurrence?:number)=>api(token,'update_note',{...write(),note_id:note,version:(await get()).version,replace_text:{from,to,...(format?{format}:{}),...(occurrence?{occurrence}:{})}});
+  await replace('Replace only this',wiki,'plain');
+  await replace('Literal duplicate',wiki,'plain');
+  const before=await get();
+  assert.deepEqual(before.links,[]);
+  assert.deepEqual(before.tags,[]);
+  assert.deepEqual(before.blocks.map((b:any)=>[b.links,b.tags]),[[[],[]],[[],[]]]);
+  // Same visible text, but only one of the two identical literal occurrences is upgraded.
+  await replace(wiki,wiki,undefined,1);
+  const after=await get();
+  assert.equal(after.text,before.text);
+  assert.deepEqual(after.links,[target]);
+  assert.deepEqual(after.tags,['支出']);
+  assert.deepEqual(after.blocks.map((b:any)=>[b.links,b.tags]),[[[target],['支出']],[[],[]]]);
+  // Duplicate native links deduplicate. A different spelling in text does not create a link.
+  await api(token,'append_to_note',{...write(),note_id:note,text:wiki});
+  assert.deepEqual((await get()).links,[target]);
+  // Native stale/unavailable links can have originated in the signed-in owner's editor.
+  // Construct these directly in the isolated fixture; never use real content.
+  const saved=await raw(note);
+  saved.content.content.push({type:'paragraph',content:[hidden,trash,foreign,'removed-missing-target'].flatMap(id=>[
+    {type:'text',text:' '},{type:'objectLink',attrs:{id,display:'inline'}}
+  ])});
+  await objects.doc(note).update({json:JSON.stringify(saved)});
+  const redacted=await get();
+  assert.deepEqual(redacted.links,[target]);
+  assert.deepEqual(redacted.blocks.at(-1).links,[]);
+  assert.match(redacted.blocks.at(-1).text,/\[Unavailable note\]/);
+  for(const id of [hidden,trash,foreign,'removed-missing-target']) assert.ok(!JSON.stringify(redacted).includes(id));
+  const later=await api(reader,'get_note',{note_id:note,offset:1});
+  assert.deepEqual(later.links,[target],'pagination still reports the actual note-level links');
 });

@@ -76,7 +76,7 @@ export const operations = {
     space: space.optional().describe('Only notes in the user’s own space ("me") or the AI workspace ("ai"). Omit to search both.'),
     in_trash: z.boolean().default(false), limit: page, cursor: z.string().max(1000).optional(),
   }), write: false },
-  get_note: { description: 'Read a note, its fields (props, such as a project’s status and due date), its version, and its tasks. Use next_offset to read more text. Blocks without text (calendar views, live searches, images, dividers) show in the text as one [bracketed] line. With offset 0 you also get blocks: the note’s top-level blocks numbered from 1 (kind, short text, and for tables their table number, rows and columns), for update_note’s delete_block and set_table_cell.', input: z.object({
+  get_note: { description: 'Read a note, its fields (props, such as a project’s status and due date), its version, and its tasks. The links array contains only persisted native objectLink target IDs that are visible and live; tags lists actual tag nodes. Text alone is not proof a wiki link became a native pill. Each returned block includes its own links and tags for targeted verification. Use next_offset to read more text. Blocks without text (calendar views, live searches, images, dividers) show in the text as one [bracketed] line. With offset 0 you also get blocks: the note’s top-level blocks numbered from 1 (kind, short text, and for tables their table number, rows and columns), for update_note’s delete_block and set_table_cell.', input: z.object({
     ...target, offset: z.number().int().min(0).max(1000000).default(0),
   }), write: false },
   list_tasks: { description: 'List the items on Orbit’s To-do and Tasks pages: every to-do and project task in the user’s notes, with its source note. Filter by kind ("todo" or "task"), AI to-do kind ("confirm": waiting for the user, "next": left for the next AI session), completion, or due date. A page can hold fewer items than the limit while there are more: keep following next_cursor until it is null.', input: z.object({
@@ -121,7 +121,7 @@ export const operations = {
   update_note: { description: 'Change a note without touching the rest of it. Use at most one content change: insert_text adds Markdown right after (or before) the line that contains a unique fragment, which is how to add lines in the middle of a note; replace_text swaps a text fragment inside one line (it may cross bold or italic text, works in to-do items and table cells, but not across a link, tag or date; pass occurrence when the fragment appears more than once); set_table_cell sets one table cell by table, row and column number; delete_block removes one block, by its index from get_note’s blocks (any block: a table, a calendar view, an image) or by a fragment of one line (paragraph, heading, list or to-do item); replace_body rewrites the whole body from Markdown and drops links to other notes, tags, dates, supertag fields and task details that the new Markdown does not repeat. title renames the note, and props sets its fields (such as a project’s status or due date; see list_types). Every change can be undone with undo_change.', input: z.object({
     ...request, ...existing, title: title.optional(), props: props.optional(), replace_text: z.object({
       from: text, to: z.string().max(20000),
-      format: z.enum(['plain', 'orbit']).default('plain').describe('Keep replacement text literal by default. Choose "orbit" to insert object, tag and date chips in the replacement only.'),
+      format: z.enum(['plain', 'orbit']).optional().describe('Default "orbit": convert explicit [[note_id]], #tag and @YYYY-MM-DD references in the replacement only. Choose "plain" to keep every character literal. Other Markdown stays plain.'),
       occurrence: z.number().int().min(1).max(1000).optional().describe('Which match to change when the text appears more than once, 1 = first in reading order.'),
     }).optional(),
     set_table_cell: z.object({
@@ -129,7 +129,7 @@ export const operations = {
       row: z.number().int().min(1).max(5000).describe('Row number; the header row is 1.'),
       column: z.number().int().min(1).max(100),
       text: z.string().max(5000).describe('The cell’s new text, one line. An empty string clears the cell.'),
-      format: z.enum(['plain', 'orbit']).default('plain').describe('Set to "orbit" to interpret explicit reference syntax; the default is literal.'),
+      format: z.enum(['plain', 'orbit']).optional().describe('Default "orbit": interpret explicit native references in this cell only. Choose "plain" to keep literal text.'),
     }).optional(),
     delete_block: z.object({
       index: z.number().int().min(1).max(100000).optional().describe('A top-level block number from get_note’s blocks.'),
@@ -444,8 +444,8 @@ export function createNotesService(db: Firestore, appUrl: URL) {
     /** The owner may create native links to private notes. Never expose those native IDs in
      * AI readback, task link lists or history just because the linked-from note is public to AI.
      * Plain text written by the owner is unchanged; replacing a body still needs explicit consent. */
-    async function visibleContent(content: JSONContent): Promise<JSONContent> {
-      if (actor.seesPrivate) return content;
+    async function visibleContent(content: JSONContent, validateOwnerLinks = false): Promise<JSONContent> {
+      if (actor.seesPrivate && !validateOwnerLinks) return content;
       const ids = extractLinkIds(content);
       if (!ids.length) return content;
       const allowed = new Set<string>();
@@ -515,7 +515,7 @@ export function createNotesService(db: Firestore, appUrl: URL) {
           'Items in next_time were left for you by earlier sessions: pick them up, and complete them with update_task when done.',
           'Orbit’s To-do and Tasks pages come from to-dos inside notes: read them with list_tasks. The Routines page (recurring habits) is separate: read it with list_routines, check routines off with complete_routine, and add or change them with add_routine and update_routine.',
           'Projects, people, books, ideas and meetings are notes with their own type and fields: list_types names them, search_notes with type_id finds them (for example type_id "project"), and update_note with props changes fields such as a project’s status.',
-          'For native links write [[note_id]] or [[note_id|label]] using an ID from search_notes, #tag for a tag (#{fee} for an ambiguous hex-like tag), @YYYY-MM-DD for a date. Code and unknown links stay literal. Names/icons come from the linked note.',
+          'For native links write [[note_id]] or [[note_id|label]] using an ID from search_notes, #tag for a tag (#{fee} for an ambiguous hex-like tag), @YYYY-MM-DD for a date. Code and unknown links stay literal. Names/icons come from the linked note. replace_text and set_table_cell now understand references by default, including old clients that omit format. Use format "plain" only to preserve literal markup. Verify a link actually became a native chip with get_note.links (or get_note.blocks[].links for that block), and tags for genuine tag chips. Do not rely on the text spelling alone.',
           'The user can make notes and routines private in Orbit. Those are left out of every tool on purpose; do not try to work around it.',
           'Use add_ai_note with a note_id after changing a note, to say what you did and why. Use it without note_id for things every AI app should know. The user can read and edit all of this in Orbit.',
         ].join(' ');
@@ -527,7 +527,7 @@ export function createNotesService(db: Firestore, appUrl: URL) {
         const input = operations.get_note.input.parse(validation.data);
         const note = decode(input.note_id, (await notes.doc(input.note_id).get()).data() as CloudObject | undefined);
         if (!note || hidden(note)) throw new ApiError(404, 'Note not found.');
-        const content = await visibleContent(note.content);
+        const content = await visibleContent(note.content, true);
         const rawTasks = extractTasks(content, (key) => `[[${key}]]`).slice(0, 100);
         const typeCache = new Map<string, string | null>([[note.id, note.typeId]]);
         const allLinkIds = [...new Set(rawTasks.flatMap((t) => (t.explicitKind ? [] : t.linkIds)))];
@@ -544,7 +544,8 @@ export function createNotesService(db: Firestore, appUrl: URL) {
         }));
         const titleOf = (key: string) => `[[${key}]]`;
         return {
-          ...await summary(note, appUrl), ...noteDetails(note), ai_notes: publicAiNotes(note), ...textPage(docTextForAi(content, titleOf), input.offset),
+          ...await summary(note, appUrl), ...noteDetails(note), ai_notes: publicAiNotes(note),
+          links: extractLinkIds(content), tags: extractTags(content), ...textPage(docTextForAi(content, titleOf), input.offset),
           ...(input.offset === 0 ? { blocks: blockOutline(content, titleOf) } : {}), tasks,
         };
       }
@@ -718,7 +719,23 @@ export function createNotesService(db: Firestore, appUrl: URL) {
 
     const input = validation.data as { request_id: string };
     const changeRef = changes.doc(input.request_id);
-    const requestHash = hash(JSON.stringify([operation, validation.data, actor.grantId]));
+    // Keep format optional in the advertised schema so the MCP SDK does not insert an
+    // implicit value before we can distinguish an exact retry from the old default.
+    // New writes hash the effective mode with a version marker; previous receipts retain
+    // their original hash and can be read back, never re-applied under the new default.
+    const update = operation === 'update_note' ? operations.update_note.input.parse(validation.data) : undefined;
+    const replacement = update?.replace_text ?? update?.set_table_cell;
+    const replacementHash = (format: 'plain' | 'orbit', versioned: boolean) => {
+      const normalized = operations.update_note.input.parse({
+        ...update,
+        ...(update?.replace_text ? { replace_text: { ...update.replace_text, format } }
+          : { set_table_cell: { ...update?.set_table_cell, format } }),
+      });
+      return hash(JSON.stringify([operation, normalized, actor.grantId, ...(versioned ? ['reference-default-v2'] : [])]));
+    };
+    const requestHash = replacement ? replacementHash(replacement.format ?? 'orbit', true)
+      : hash(JSON.stringify([operation, validation.data, actor.grantId]));
+    const legacyRequestHash = replacement ? replacementHash(replacement.format ?? 'plain', false) : undefined;
 
     async function checkGrant(tx: Transaction) {
       if (actor.grantId === 'orbit-owner') return;
@@ -806,7 +823,7 @@ export function createNotesService(db: Firestore, appUrl: URL) {
       await checkGrant(tx);
       const existingChange = (await tx.get(changeRef)).data() as Change | undefined;
       if (existingChange) {
-        if (existingChange.request_hash !== requestHash) throw new ApiError(409, 'This request ID was already used for a different operation.');
+        if (existingChange.request_hash !== requestHash && existingChange.request_hash !== legacyRequestHash) throw new ApiError(409, 'This request ID was already used for a different operation.');
         return existingChange;
       }
 
@@ -928,8 +945,8 @@ export function createNotesService(db: Firestore, appUrl: URL) {
             fields = applied.props;
           }
           const content = before!.content;
-          const rich = replacement?.format === 'orbit' ? await inlineFor(replacement.to)
-            : args.set_table_cell?.format === 'orbit' ? await inlineFor(args.set_table_cell.text.trim()) : undefined;
+          const rich = replacement && replacement.format !== 'plain' ? await inlineFor(replacement.to)
+            : args.set_table_cell && args.set_table_cell.format !== 'plain' ? await inlineFor(args.set_table_cell.text.trim()) : undefined;
           after = { ...before!, title: args.title ?? before!.title, props: fields,
             content: replacement ? edit(() => replaceTextInDoc(content, replacement.from, replacement.to, replacement.occurrence, rich))
               : args.insert_text ? insertText(content, args.insert_text.anchor, args.insert_text.text, args.insert_text.position, await refsFor(args.insert_text.text))
