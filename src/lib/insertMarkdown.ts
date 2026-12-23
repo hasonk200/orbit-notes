@@ -1,5 +1,6 @@
 import type { JSONContent } from '../db/schema';
-import { nodeText } from './content';
+import { nodeTextForAi } from './content';
+import type { ReferenceOptions } from './orbitReferences';
 import { markdownToBlocks } from './markdown';
 
 const TEXTBLOCKS = new Set(['paragraph', 'heading', 'codeBlock']);
@@ -24,8 +25,8 @@ const sameListFamily = (a?: string, b?: string) =>
  *   right after (or before) the whole list.
  * - Anywhere else: the new blocks go right after (or before) that line, at the same level.
  */
-export function insertMarkdown(doc: JSONContent, anchor: string, markdown: string, position: 'after' | 'before' = 'after'): JSONContent {
-  const blocks = markdownToBlocks(markdown);
+export function insertMarkdown(doc: JSONContent, anchor: string, markdown: string, position: 'after' | 'before' = 'after', refs?: ReferenceOptions): JSONContent {
+  const blocks = markdownToBlocks(markdown, refs);
   if (!blocks.length) throw new InsertError('empty');
   const next: JSONContent = structuredClone(doc);
   const hits: Step[][] = [];
@@ -33,7 +34,7 @@ export function insertMarkdown(doc: JSONContent, anchor: string, markdown: strin
     (node.content ?? []).forEach((child, index) => {
       const here = [...path, { parent: node, index }];
       if (TEXTBLOCKS.has(child.type ?? '')) {
-        if (nodeText(child).includes(anchor)) hits.push(here);
+        if (nodeTextForAi(child).includes(anchor)) hits.push(here);
         return;
       }
       visit(child, here);

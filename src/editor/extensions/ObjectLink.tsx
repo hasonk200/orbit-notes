@@ -305,8 +305,7 @@ export const ObjectLink = Node.create({
     return ['span', mergeAttributes({ 'data-object-link': '' }, HTMLAttributes), `[[${displayTitle(o, getT())}]]`];
   },
   renderText({ node }) {
-    const o = useData.getState().objects.find((x) => x.id === node.attrs.id);
-    return `[[${displayTitle(o, getT())}]]`;
+    return `[[${String(node.attrs.id ?? '')}]]`; // plain clipboard: stable ID, not a mutable title
   },
   addNodeView() {
     return ReactNodeViewRenderer(ObjectLinkView, { as: 'span' });
@@ -319,6 +318,15 @@ export const ObjectLink = Node.create({
         char: '[[',
         allowSpaces: true,
         allowedPrefixes: null,
+        allow: ({ state, range }) => {
+          const at = state.doc.resolve(range.from);
+          const tail = at.parent.textBetween(at.parentOffset, at.parent.content.size, '\n', '\uFFFC');
+          const typed = state.doc.textBetween(range.from, range.to, '\n', '\uFFFC');
+          // A closed but unresolved literal is not a request to create a new note, even
+          // when the cursor is placed in the middle and the user subsequently presses Enter.
+          return !typed.includes(']') && !/^\[\[[^\[\]\n]*\]\]/.test(tail) &&
+            !at.parent.type.spec.code && !at.marks().some(m => m.type.name === 'code' || m.type.name === 'link');
+        },
         items: linkItems,
         render: suggestRender('Link an object', watchLinkItems),
         command: runItem,

@@ -17,6 +17,7 @@ export function parseTaskInput(raw: string, now?: Date) {
 }
 
 export interface AppendTaskOptions {
+  inline?: JSONContent[];
   kind?: TaskKind | null;
   status?: TaskStatus;
   contextId?: string | null;
@@ -48,7 +49,7 @@ export function appendTask(
   const item = {
     type: 'taskItem',
     attrs,
-    content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+    content: [{ type: 'paragraph', content: opts?.inline ?? [{ type: 'text', text }] }],
   };
   const last = content.at(-1);
   if (last?.type === 'taskList') content[content.length - 1] = { ...last, content: [...(last.content ?? []), item] };

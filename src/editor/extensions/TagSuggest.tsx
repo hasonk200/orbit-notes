@@ -5,6 +5,7 @@ import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
 import { Check } from 'lucide-react';
 import { uid } from '../../db/schema';
 import { shortDate } from '../../lib/dates';
+import { tagReferenceText } from '../../lib/orbitReferences';
 import { tagTaskKind, tagTaskName } from '../../lib/tagTasks';
 import Suggestion from '@tiptap/suggestion';
 import { useData } from '../../store/dataStore';
@@ -144,7 +145,7 @@ export const Tag = Node.create({
     return ['span', mergeAttributes(HTMLAttributes), `#${node.attrs.name}`];
   },
   renderText({ node }) {
-    return `#${node.attrs.name}`;
+    return tagReferenceText(node.attrs.name);
   },
   addNodeView() {
     return ReactNodeViewRenderer(TagView, { as: 'span' });

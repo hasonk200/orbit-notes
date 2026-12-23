@@ -14,6 +14,15 @@ const emulators = Boolean(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIR
 const server = createServer();
 const callback = 'http://127.0.0.1:49312/return';
 const chatgptCallback = 'https://chatgpt.com/connector_platform_oauth_redirect';
+// Synthetic integration IDs only. No callbacks belonging to any real user or configuration.
+const geminiCallbacksFor = (integration: string) => ['','-sandbox','-test'].flatMap(host => ['r','a'].map(kind =>
+  `https://oauth-redirect${host}.googleusercontent.com/${kind}/user_bound_custom-mcp-${integration}`));
+const geminiCallbacks = geminiCallbacksFor('fixture-integration-01');
+const secondGeminiCallbacks = geminiCallbacksFor('fixture-integration-02');
+const spoofCallback = geminiCallbacks[0].replace('.googleusercontent.com/', '.googleusercontent.com.example/');
+const withQuery = geminiCallbacks[0] + '?fixture=1';
+const withFragment = geminiCallbacks[0] + '#fixture';
+const configuredCallbacks = [callback, chatgptCallback, ...geminiCallbacks, ...secondGeminiCallbacks.slice(0,5), spoofCallback, withQuery];
 const appUrl = 'http://127.0.0.1:5175/orbit-notes/';
 let firebase: App;
 let base: string;
@@ -29,7 +38,7 @@ before(async () => {
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Test server not listening.');
   base = 'http://127.0.0.1:' + address.port;
-  server.on('request', createApp({ db, auth: getAuth(firebase), serviceUrl: base, appUrl, redirectUris: [callback, chatgptCallback], local: true }));
+  server.on('request', createApp({ db, auth: getAuth(firebase), serviceUrl: base, appUrl, redirectUris: configuredCallbacks, local: true }));
 });
 
 after(async () => {
@@ -872,4 +881,156 @@ test('AI settings work from the Orbit desktop and phone apps, and other websites
   // The local origins still need the account's own sign-in.
   const anonymous = await fetch(base + '/manage/connections', { headers: { Origin: 'http://tauri.localhost' } });
   assert.equal(anonymous.status, 401);
+});
+
+test('HTTP and MCP write native Orbit chips, indexed tags and read-back references; fixtures stay account-scoped', { skip: !emulators }, async () => {
+  const alice = await account(), bob = await account();
+  const writer = (await manage(alice.idToken, '/connections', { name: 'References fixture', scope: 'write' }, 201)).token;
+  const other = (await manage(bob.idToken, '/connections', { name: 'Other fixture', scope: 'write' }, 201)).token;
+  const get = (id: string) => api(writer, 'get_note', { note_id: id });
+  const objects = db.collection('users').doc(alice.localId).collection('objects');
+  const raw = async (id: string) => JSON.parse((await objects.doc(id).get()).data()!.json);
+  const target = (await api(writer,'create_note',{...write(),title:'✨ 現名'})).note_id;
+  const foreign = (await api(other,'create_note',{...write(),title:'Other account'})).note_id;
+  const priv = (await api(writer,'create_note',{...write(),title:'Private fixture'})).note_id;
+  const tomb = (await api(writer,'create_note',{...write(),title:'Trash fixture'})).note_id;
+  await objects.doc(priv).update({ json: JSON.stringify({...await raw(priv),private:true}) });
+  await api(writer, 'trash_note', { ...write(), note_id: tomb, version:(await get(tomb)).version });
+  const line = '[[' + target + '|🛵 舊名]] #支出 @2028-02-29';
+  const reserved = [priv, foreign, tomb, 'does-not-exist'];
+  const client = await connectMcp(writer);
+  let daily: string;
+  try {
+    const result = await client.callTool({ name:'append_daily_note', arguments:{ ...write(), date:'2026-12-23', text:line } });
+    assert.ok(!result.isError);
+    daily = 'daily-2026-12-23';
+    const viaMcp = await get(daily);
+    assert.match(viaMcp.text, new RegExp('\\[\\[' + target + '\\]\\] #支出 @2028-02-29'));
+    assert.deepEqual(viaMcp.tags,['支出']);
+  } finally { await client.close(); }
+  const created = await api(writer,'create_note',{...write(),title:'Isolated source',text:line + '\nAnchor\n' + reserved.map(id => '[['+id+'|原文]]').join(' ')});
+  const id = created.note_id;
+  const walk = (node: any): any[] => [node, ...(node.content ?? []).flatMap(walk)];
+  async function verify(nid: string, n: number) {
+    const doc = await raw(nid);
+    const nodes = walk(doc.content);
+    assert.deepEqual(nodes.filter(x=>x.type==='objectLink').map(x=>x.attrs),Array.from({length:n},()=>({id:target,display:'inline'})));
+    assert.equal(nodes.filter(x=>x.type==='tag' && x.attrs.name==='支出').length,n);
+    assert.equal(nodes.filter(x=>x.type==='dateRef' && x.attrs.date==='2028-02-29').length,n);
+    assert.deepEqual(doc.tags,['支出']);
+  }
+  await verify(daily!,1); await verify(id,1);
+  for (const key of reserved) assert.ok((await get(id)).text.includes('[['+key+'|原文]]'));
+  assert.equal((await objects.doc('does-not-exist').get()).exists,false);
+  await api(writer, 'append_to_note', {...write(),note_id:id,text:line}); await verify(id,2);
+  const update = async (arg: object) => api(writer,'update_note',{...write(),note_id:id,version:(await get(id)).version,...arg});
+  await update({insert_text:{anchor:'Anchor',text:line}}); await verify(id,3);
+  await update({replace_body:line+'\nReplace me\nReplace literal'}); await verify(id,1);
+  await update({replace_text:{from:'Replace literal',to:line}}); await verify(id,1);
+  await update({replace_text:{from:'Replace me',to:line,format:'orbit'}}); await verify(id,2);
+  const task = await api(writer,'add_task',{...write(),note_id:id,text:'Take '+line,due:'2028-03-02',priority:'high'}); await verify(id,3);
+  await api(writer,'update_task',{...write(),note_id:id,version:(await get(id)).version,task_id:task.task_id,text:'Return '+line});
+  await verify(id,3);
+  const updated = (await get(id)).tasks.find((t:any) => t.id===task.task_id);
+  assert.equal(updated.due,'2028-03-02');
+  assert.equal(updated.priority,'high');
+});
+
+test('reference review: canonical date anchors, literal escapes, and native private links never reveal targets to AI', { skip: !emulators }, async () => {
+  const user = await account();
+  const writer = (await manage(user.idToken, '/connections', { name: 'Review fixture', scope: 'write' }, 201)).token;
+  const get = (id: string) => api(writer, 'get_note', { note_id: id });
+  const objects = db.collection('users').doc(user.localId).collection('objects');
+  const raw = async (id: string) => JSON.parse((await objects.doc(id).get()).data()!.json);
+  const privateId = (await api(writer,'create_note',{...write(),title:'SENSITIVE title',text:'SENSITIVE body'})).note_id;
+  await objects.doc(privateId).update({json:JSON.stringify({...await raw(privateId),private:true})});
+  const note = (await api(writer,'create_note',{...write(),title:'Review source',text:'交租 @2028-02-29 #{fee}\nReplace\nLiteral\n\n| 日期 | 項目 |\n| --- | --- |\n| empty | other |'})).note_id;
+  const update = async (arg: object) => api(writer,'update_note',{...write(),note_id:note,version:(await get(note)).version,...arg});
+  let view = await get(note);
+  const anchor = view.text.split('\n')[0];
+  assert.equal(anchor,'交租 @2028-02-29 #{fee}');
+  assert.equal(view.blocks[0].text,anchor);
+  const rpc = await connectMcp(writer);
+  try {
+    const inserted = await rpc.callTool({name:'update_note',arguments:{...write(),note_id:note,version:view.version,insert_text:{anchor,text:'Receipt'}}});
+    assert.ok(!inserted.isError,JSON.stringify(inserted));
+  } finally { await rpc.close(); }
+  assert.match((await get(note)).text,/交租 @2028-02-29 #\{fee\}\nReceipt/);
+  await update({delete_block:{anchor}});
+  assert.doesNotMatch((await get(note)).text,/交租/);
+  const escaped = String.raw`\#支出 \@2028-02-29 \[[`+privateId+']]';
+  const literal = '#支出 @2028-02-29 [['+privateId+']]';
+  await update({replace_text:{from:'Replace',to:escaped,format:'orbit'}});
+  await update({replace_text:{from:'Literal',to:escaped}});
+  await update({set_table_cell:{table:1,row:2,column:1,text:escaped,format:'orbit'}});
+  const task = await api(writer,'add_task',{...write(),note_id:note,text:escaped,due:'2028-03-02',priority:'high'});
+  let taskView=(await get(note)).tasks.find((t:any)=>t.id===task.task_id);
+  assert.equal(taskView.text,literal);
+  await api(writer,'update_task',{...write(),note_id:note,version:(await get(note)).version,task_id:task.task_id,text:escaped});
+  taskView=(await get(note)).tasks.find((t:any)=>t.id===task.task_id);
+  assert.equal(taskView.text,literal);
+  const walk = (n:any): any[] => [n,...(n.content??[]).flatMap(walk)];
+  let nodes=walk((await raw(note)).content);
+  const paragraphs = nodes.filter(n=>n.type==='paragraph').map(n=>(n.content??[]).map((c:any)=>c.text??'').join(''));
+  assert.equal(paragraphs.filter(t=>t===literal).length,3);
+  assert.ok(nodes.some(n=>n.text===escaped));
+  assert.equal(nodes.filter(n=>['tag','dateRef','objectLink'].includes(n.type)).length,0);
+  // Simulate the signed-in owner's existing native link capability, not AI writes or actual notes.
+  const ownerSource = (await api(writer,'create_note',{...write(),title:'Owner link fixture',text:'- [ ] Owner task'})).note_id;
+  const stored=await raw(ownerSource);
+  stored.content.content[0].content[0].content[0].content.push({type:'text',text:' '},{type:'objectLink',attrs:{id:privateId,display:'inline'}});
+  await objects.doc(ownerSource).update({json:JSON.stringify(stored)});
+  const read=await get(ownerSource);
+  assert.match(read.text,/\[Unavailable note\]/);
+  assert.ok(!JSON.stringify(read).includes(privateId));
+  assert.ok(!JSON.stringify(read).includes('SENSITIVE'));
+  const tasks = (await api(writer,'list_tasks',{})).tasks.filter((t:any)=>t.note_id===ownerSource);
+  assert.ok(tasks.length);
+  assert.ok(!JSON.stringify(tasks).includes(privateId));
+  assert.ok(JSON.stringify(await raw(ownerSource)).includes(privateId),'owner stored native link is intact');
+});
+
+
+test('Gemini DCR permits only the exact configured six official callbacks for the same integration', { skip: !emulators }, async () => {
+  const reg = { client_name: 'Untrusted display name', token_endpoint_auth_method: 'none' };
+  const register = (urls: string[], status: number) => request('POST', '/register', undefined, {...reg, redirect_uris: urls}, status);
+  // All six in arbitrary order are persisted as exact URLs, not wildcards.
+  const exact = [...geminiCallbacks].reverse();
+  const accepted = (await register(exact, 201)).body;
+  assert.deepEqual(accepted.redirect_uris, exact);
+  assert.deepEqual((await db.collection('orbitAiClients').doc(accepted.client_id).get()).data()!.redirect_uris, exact);
+  // <=5 remains unchanged: a single existing callback, arbitrary registered mix, five Gemini callbacks.
+  await register([callback], 201);
+  await register([chatgptCallback],201);
+  await register([withQuery],201);
+  await register(geminiCallbacks.slice(0,5),201);
+  await register([callback,chatgptCallback,...geminiCallbacks.slice(0,3)],201);
+  const n = (await db.collection('orbitAiClients').count().get()).data().count;
+  // In addition to malformed/unlisted callbacks, the mixed, duplicate and spoof-host examples
+  // are individually configured, testing the six-callback shape restriction beyond allowlisting.
+  // Exact query callbacks still work for ordinary clients, but not the six-element exception.
+  // The application configuration itself prohibits fragments.
+  for (const urls of [
+    secondGeminiCallbacks, // correct shape but sixth value not configured
+    geminiCallbacks.map((url,i)=>i===0?secondGeminiCallbacks[0]:url),
+    geminiCallbacks.map((url,i)=>i===0?geminiCallbacks[1]:url),
+    geminiCallbacks.map((url,i)=>i===0?chatgptCallback:url),
+    geminiCallbacks.map((url,i)=>i===0?spoofCallback:url),
+    geminiCallbacks.map((url,i)=>i===0?withQuery:url),
+    geminiCallbacks.map((url,i)=>i===0?withFragment:url),
+    [...geminiCallbacks,chatgptCallback],
+    [],
+    ['https://not-authorized.example/callback'],
+  ]) {
+    const fail = await register(urls,400);
+    assert.equal(fail.body.error,'invalid_client_metadata');
+  }
+  assert.equal((await db.collection('orbitAiClients').count().get()).data().count,n,'invalid requests create no client records');
+  // Registration does not grant authorization, widen scopes or make unregistered callbacks valid.
+  const bad = await request('GET','/authorize?' + new URLSearchParams({
+    response_type:'code', client_id:accepted.client_id, redirect_uri:chatgptCallback,
+    code_challenge:randomBytes(32).toString('base64url'),code_challenge_method:'S256',
+    resource:base+'/mcp',scope:'orbit:read'
+  }),undefined,undefined,400);
+  assert.ok(bad.body.error);
 });
